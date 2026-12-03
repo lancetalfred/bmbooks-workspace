@@ -101,15 +101,15 @@ class HeaderMenu extends Component {
     this.#lastPointer.y = event.clientY;
 
     const moving = Math.abs(event.movementX) >= 1 || event.movementY >= 1;
-    // BMBooks: keep the bridge between the menu word and its dropdown in place
-    // while the dropdown is open. The stock theme removed it 50 ms after the
-    // pointer stopped, so pausing on the way down closed the menu.
-    activeLink.dataset.safetyBox = 'true';
+    activeLink.dataset.safetyBox = `${moving}`;
 
     clearTimeout(this.#pointerIdleTimer);
     if (moving) {
       this.#pointerIdleTimer = setTimeout(() => {
-        if (this.#state.activeItem) this.#reconcilePointerTarget();
+        if (this.#state.activeItem) {
+          this.#state.activeItem.dataset.safetyBox = 'false';
+          this.#reconcilePointerTarget();
+        }
       }, 50);
     } else {
       this.#reconcilePointerTarget();
