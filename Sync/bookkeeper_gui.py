@@ -37,16 +37,26 @@ TEST_MODE     = os.environ.get("BOOKKEEPER_TEST") == "1"
 INSTANCE_PORT = 47614 if TEST_MODE else 47613   # localhost only
 
 # ── Log parsing patterns ──────────────────────────────────────────────────────
-RE_CREATED  = re.compile(r"Created\s+\[([^\]]+)\]\s+(.+)")
-RE_UPDATED  = re.compile(r"Updated\s+\[([^\]]+)\]\s+(.+)")
-RE_ERROR    = re.compile(r"Error\s+\[([^\]]+)\]\s+(.+?)\s+—\s+(.+)")
-RE_PROGRESS = re.compile(r"Progress:\s+(\d+)/(\d+)")
-RE_STARTED  = re.compile(r"Started:\s+(.+)")
-RE_MODE     = re.compile(r"Mode:\s+(.+)")
-RE_COMPLETE = re.compile(r"Sync complete")
-RE_DETAIL_C = re.compile(r"DETAIL_C\s+\[([^\]]+)\]\s+(.+)")
-RE_DETAIL_U = re.compile(r"DETAIL_U\s+\[([^\]]+)\]\s+(.+)")
-RE_WARN     = re.compile(r"WARN\s+\[([^\]]+)\]\s+(.+?)\s+\|\|\|\s+(.+)")
+# Each pattern is anchored to the start of the log message (after the
+# "date time [LEVEL] " prefix), so a book title containing e.g. "Started:" or
+# "Sync complete" can't be mistaken for a control line.
+RE_CREATED  = re.compile(r"^Created\s+\[([^\]]+)\]\s+(.+)")
+RE_UPDATED  = re.compile(r"^Updated\s+\[([^\]]+)\]\s+(.+)")
+RE_ERROR    = re.compile(r"^Error\s+\[([^\]]+)\]\s+(.+?)\s+—\s+(.+)")
+RE_PROGRESS = re.compile(r"^\s*Progress:\s+(\d+)/(\d+)")
+RE_STARTED  = re.compile(r"^Started:\s+(.+)")
+RE_MODE     = re.compile(r"^Mode:\s+(.+)")
+RE_COMPLETE = re.compile(r"^Sync complete")
+RE_DETAIL_C = re.compile(r"^DETAIL_C\s+\[([^\]]+)\]\s+(.+)")
+RE_DETAIL_U = re.compile(r"^DETAIL_U\s+\[([^\]]+)\]\s+(.+)")
+RE_WARN     = re.compile(r"^WARN\s+\[([^\]]+)\]\s+(.+?)\s+\|\|\|\s+(.+)")
+RE_PREFIX   = re.compile(r"^\d{4}-\d{2}-\d{2} [\d:,]+ \[[A-Z]+\] ")
+
+
+def log_message(line):
+    """Strip the 'date time [LEVEL] ' prefix from a log line."""
+    return RE_PREFIX.sub("", line, count=1)
+
 
 # Books the sync hid because Bookscan says they're not for the web (issue #42).
 # The sync logs them as WARN lines with this prefix; they're expected, not a
@@ -415,6 +425,7 @@ class BookKeeperApp:
             self._append_log(line)
 
     def _parse_line(self, line):
+        line = log_message(line)   # patterns are anchored to the message start
         # New sync starting — reset session state
         if RE_STARTED.search(line):
             self.created_items.clear()

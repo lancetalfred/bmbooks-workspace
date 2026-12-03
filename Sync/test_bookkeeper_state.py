@@ -88,6 +88,21 @@ def test_clock_format():
     assert gui.clock(t) == "2:05 pm"
 
 
+def test_book_titles_cant_trigger_control_lines():
+    pre = "2026-12-03 21:00:39,332 [INFO] "
+    created = gui.log_message(pre + "Created  [9780000000001] Getting Started: Sync complete in Mode: easy")
+    assert gui.RE_CREATED.search(created)
+    for pattern in (gui.RE_STARTED, gui.RE_COMPLETE, gui.RE_MODE, gui.RE_PROGRESS):
+        assert not pattern.search(created), pattern.pattern
+    assert gui.RE_STARTED.search(gui.log_message(pre + "Started: 2026-12-03 21:00:00"))
+    assert gui.RE_PROGRESS.search(gui.log_message(pre + "  Progress: 100/2028 — Created: 0"))
+    assert gui.RE_COMPLETE.search(gui.log_message(pre + "Sync complete — Created: 0"))
+    warn = gui.log_message(pre + "WARN     [978X] Book ||| " + gui.HIDDEN_PREFIX + "Bookscan status OP is not for the web")
+    assert gui.RE_WARN.search(warn).group(1) == "978X"
+    err = gui.log_message("2026-12-03 21:00:39,332 [ERROR] Error    [978Y] Book — could not hide from website: boom")
+    assert gui.RE_ERROR.search(err).group(1) == "978Y"
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:
