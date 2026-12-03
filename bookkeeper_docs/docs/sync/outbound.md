@@ -30,7 +30,7 @@ Non-web departments: AAA, FRE, GFS (Gifts – non web), SPE, XXX, MAG, AUD, CDS,
 | Passes all four checks, price > $0 | **Active**: visible to customers |
 | Passes all four checks, price = $0 | **Draft**: hidden until a price is added |
 | Stock = 0 | Stays **Active**, shown as available to order |
-| Was synced before, now fails a check (not-for-web status or department, off the web list, no title, or deleted from Bookscan) | Set to **Draft** at the next hourly sync. Never deleted. BookKeeper lists it as a warning with the reason. |
+| Was synced before, now fails a check (not-for-web status or department, off the web list, no title, or deleted from Bookscan) | Set to **Draft** at the next hourly sync. Never deleted. BookKeeper lists it under **Hidden** with the reason. |
 | Comes back (passes all four checks again) after the sync hid it | Treated like a new book: **Active** if priced, **Draft** if $0 |
 | Set to Draft by hand in Shopify | Stays Draft. The sync doesn't change the status of existing books, apart from the two rules above. |
 
@@ -70,4 +70,4 @@ Every time a product is created or updated, BookKeeper sends:
 
 ## How often
 
-Every hour, automatically. Only products that have changed since the last run are processed (delta sync). A full sync of all ~38,000 products only happens if forced manually.
+Every hour, automatically. Only products that have changed since the last run are processed (delta sync). A full sync of all products (about 40,000) only happens if forced manually.

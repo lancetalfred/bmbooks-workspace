@@ -5,6 +5,7 @@ const sidebars = {
   mainSidebar: [
     'intro',
     'louisa-guide',
+    'bookkeeper-window',
     {
       type: 'category',
       label: 'Sync',
