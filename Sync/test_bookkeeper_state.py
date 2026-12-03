@@ -47,6 +47,44 @@ def test_hiding_paused_needs_attention():
     assert state(ok(warning_items=w)) == (gui.ATTENTION, "Hiding paused")
 
 
+def test_open_issues_count_even_when_this_run_had_no_warnings():
+    # Hometown: created at $0 one hour, unchanged the next. Still unpriced, so still orange.
+    open_items = [["9781529539837", "Hometown", "No price — synced as Draft", "2026-12-04"]]
+    assert state(ok(warning_items=[], open_issue_items=open_items)) == (gui.ATTENTION, "1 book to fix in Bookscan")
+
+
+def test_open_issues_replace_this_runs_warnings_in_the_count():
+    w = [["1", "A", "Missing author"]]
+    open_items = [["1", "A", "Missing author", "2026-12-01"], ["2", "B", "No price — synced as Draft", "2026-12-02"]]
+    assert state(ok(warning_items=w, open_issue_items=open_items)) == (gui.ATTENTION, "2 books to fix in Bookscan")
+
+
+def test_empty_open_issues_is_all_good_with_hidden_books():
+    hidden = [["1", "A", gui.HIDDEN_PREFIX + "Bookscan status OP is not for the web"]]
+    assert state(ok(warning_items=hidden, open_issue_items=[])) == (gui.GOOD, "")
+
+
+def test_hiding_paused_still_shows_with_open_issues_list():
+    w = [["—", gui.HIDING_PAUSED, "60 books dropped out"]]
+    assert state(ok(warning_items=w, open_issue_items=[])) == (gui.ATTENTION, "Hiding paused")
+
+
+def test_warnings_list_shows_open_issues_with_since():
+    w = [["1", "A", "Missing author"],
+         ["—", gui.HIDING_PAUSED, "60 books dropped out"],
+         ["3", "C", gui.HIDDEN_PREFIX + "Bookscan status OP is not for the web"]]
+    open_items = [["1", "A", "Missing author", "2026-12-04"], ["2", "B", "No price — synced as Draft", "2026-12-01"]]
+    warnings, hidden = gui.summary_lists({"warning_items": w, "open_issue_items": open_items})
+    assert warnings == [["—", gui.HIDING_PAUSED, "60 books dropped out"]] + open_items, warnings
+    assert hidden == [["3", "C", "Bookscan status OP is not for the web"]], hidden
+
+
+def test_warnings_list_falls_back_for_older_summaries():
+    w = [["1", "A", "Missing author"], ["3", "C", gui.HIDDEN_PREFIX + "OP"]]
+    warnings, hidden = gui.summary_lists({"warning_items": w})
+    assert warnings == [["1", "A", "Missing author"]] and hidden == [["3", "C", "OP"]]
+
+
 def test_failed_run_is_not_working_with_reason():
     s = ok(status="failed", reason="Shopify login failed")
     assert state(s) == (gui.NOT_WORKING, "Shopify login failed")

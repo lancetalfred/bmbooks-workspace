@@ -461,8 +461,10 @@ def load_state():
             data = json.load(f)
         data.setdefault("fields", {})
         data.setdefault("bookscan_tags", {})
+        # "open_issues" is left absent in older state files on purpose: its absence
+        # is what triggers the one-off seed in initial_open_issues().
         return data
-    return {"last_run": None, "hashes": {}, "fields": {}, "bookscan_tags": {}}
+    return {"last_run": None, "hashes": {}, "fields": {}, "bookscan_tags": {}, "open_issues": {}}
 
 
 def _write_json_atomic(path, data, **dump_kwargs):
@@ -487,6 +489,19 @@ def _write_json_atomic(path, data, **dump_kwargs):
 
 def save_state(state):
     _write_json_atomic(STATE_FILE, state, indent=2)   # ensure_ascii default: file stays plain ASCII
+
+
+def build_state(hashes, fields, bookscan_tags, hide_paused, open_issues):
+    """The sync state to save. Every save_state() call goes through here, so a
+    mid-run save can't drop a key that the end-of-run save writes."""
+    return {
+        "last_run":      datetime.now().isoformat(),
+        "hashes":        hashes,
+        "fields":        fields,
+        "bookscan_tags": bookscan_tags,
+        "hide_paused":   hide_paused,
+        "open_issues":   open_issues,
+    }
 
 
 def _field_snapshot(p):
@@ -548,6 +563,95 @@ def _check_warnings(p):
     if bc and bc not in BINDING_MAP:
         issues.append(f"Unknown binding: {bc}")
     return issues
+
+
+# ── Open issues: books to fix in Bookscan, remembered until they're fixed ─────
+# Delta sync only looks at books whose details changed, so a warning used to be
+# shown once and then vanish while the book was still unfixed (e.g. a $0 book).
+# state["open_issues"] = {isbn: {"title", "issues": [...], "since": "YYYY-MM-DD"}}
+# A book's entry is replaced each time the sync processes it (removed if it has
+# no issues any more) and kept as it is while the book is unchanged.
+# A "Price changed a lot" issue clears the next time the book is processed
+# without a jump: its next price change, stock change (a sale) or any edit.
+
+PRICE_JUMP_FACTOR = 2      # new price over 2x, or under half, the old one
+
+
+def price_jump_issue(old_price, new_price):
+    """Issue text if the price moved by more than PRICE_JUMP_FACTOR either way, else None.
+    $0 on either side is not a jump: 0 -> price is "just priced", price -> 0 is "No price"."""
+    try:
+        old, new = float(old_price or 0), float(new_price or 0)
+    except (TypeError, ValueError):
+        return None
+    if old <= 0 or new <= 0:
+        return None
+    if new > old * PRICE_JUMP_FACTOR or new * PRICE_JUMP_FACTOR < old:
+        return f"Price changed a lot: ${old:.2f} → ${new:.2f} — check in Bookscan"
+    return None
+
+
+def book_issues(p, prev_snapshot=None):
+    """All issues for a processed book: data checks plus a big price change since
+    the last sync (prev_snapshot is its fields entry from the last sync, if any)."""
+    issues = _check_warnings(p)
+    jump = price_jump_issue((prev_snapshot or {}).get("price"), p.get("price"))
+    if jump:
+        issues.append(jump)
+    return issues
+
+
+# Only problems that cost sales or money stay on the to-fix list until fixed.
+# Others (missing author, unknown binding) still show for the run they happen,
+# but don't keep BookKeeper orange: they're common on non-book stock and would
+# swamp the list (~1,100 of ~1,230 seeded books on 4 Dec). Decided by Lance 4 Dec.
+PERSISTENT_ISSUE_PREFIXES = ("No price", "Price changed a lot")
+
+
+def persistent_issues(issues):
+    return [i for i in issues if i.startswith(PERSISTENT_ISSUE_PREFIXES)]
+
+
+def record_issues(open_issues, isbn, title, issues, today):
+    """Add/refresh a processed book's open issues (keeping the first 'since'), or clear them.
+    Only persistent issues (see PERSISTENT_ISSUE_PREFIXES) are kept."""
+    issues = persistent_issues(issues)
+    if issues:
+        since = (open_issues.get(isbn) or {}).get("since") or today
+        open_issues[isbn] = {"title": title, "issues": list(issues), "since": since}
+    else:
+        open_issues.pop(isbn, None)
+
+
+def forget_issues(open_issues, isbns):
+    """Drop books that have left the sync: they're no longer books to fix."""
+    for isbn in isbns:
+        open_issues.pop(isbn, None)
+
+
+def seed_open_issues(products, today):
+    """Open issues for every current book, from the local data checks only (no
+    Shopify calls). Used once, when the state has no open_issues yet, so books
+    that were already unfixed before this feature (unchanged, so not processed)
+    are listed too. No price-jump check: there's no 'before' to compare with."""
+    seeded = {}
+    for p in products:
+        record_issues(seeded, p["isbn"], p["title"], _check_warnings(p), today)
+    return seeded
+
+
+def initial_open_issues(state, products, today):
+    """(open_issues, seeded) for this run: the saved list, or a seed if there is none yet."""
+    if "open_issues" in state:
+        return dict(state.get("open_issues") or {}), False
+    return seed_open_issues(products, today), True
+
+
+def open_issue_items(open_issues):
+    """BookKeeper rows [isbn, title, "issue | issue", since], oldest first."""
+    rows = sorted(open_issues.items(), key=lambda kv: (kv[1].get("since", ""), kv[0]))
+    return [[isbn, e.get("title", ""), " | ".join(e.get("issues", [])), e.get("since", "")]
+            for isbn, e in rows]
 
 
 def product_hash(p):
@@ -1313,6 +1417,11 @@ def _run_sync_inner():
     dropped      = find_dropped(known, products, skip_reasons, prev_fields)
     if dropped:
         log.info(f"Dropped out of the sync since last run: {len(dropped):,} book(s)")
+    today = datetime.now().strftime("%Y-%m-%d")
+    open_issues, seeded = initial_open_issues(state, products, today)   # before any --isbn filter
+    if seeded:
+        log.info(f"Open issues: first run with this list — {len(open_issues):,} book(s) to fix "
+                 "found by checking all current books")
 
     # ISBN filter: --isbn=<isbn> restricts sync to a single product (useful for dry-run inspection)
     if ISBN_FILTER:
@@ -1379,6 +1488,10 @@ def _run_sync_inner():
             if len(dropped) > MAX_AUTO_HIDE and not HIDE_BACKLOG:
                 log.info(f"  More than {MAX_AUTO_HIDE}: a normal run would pause hiding. "
                          "Review the list, then run once with --once --hide-backlog.")
+        log.info(f"DRY RUN — {len(open_issues):,} book(s) to fix in Bookscan before this run's changes"
+                 f"{' (seeded from all current books)' if seeded else ''}")
+        for isbn, title, text, since in open_issue_items(open_issues)[:20]:
+            log.info(f"  [{isbn}] {title} — {text} (since {since})")
         log.info("Set DRY_RUN = False (or remove --dry-run) to push to Shopify")
         return
 
@@ -1412,12 +1525,13 @@ def _run_sync_inner():
                 _notify("BookKeeper ⚠", f"Hiding paused: {hide_paused} books dropped out at once")
         else:
             hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
+            forget_issues(open_issues, dropped)   # left the sync: not a book to fix (if paused, kept until handled)
             warning_list.extend(hidden_list)          # BookKeeper shows these under Hidden, not Warnings
             error_list.extend(hide_errors)
             errors += len(hide_errors)
             # Save now, so a crash later in the run doesn't make the next run
             # mistake these for books Louisa drafted herself.
-            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
+            save_state(build_state(new_hashes, new_fields, new_bookscan_tags, hide_paused, open_issues))
 
     for i, p in enumerate(to_process, 1):
         isbn = p["isbn"]
@@ -1426,7 +1540,7 @@ def _run_sync_inner():
         if i % 100 == 0:
             log.info(f"  Progress: {i}/{len(to_process)} — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
             heartbeat()
-            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
+            save_state(build_state(new_hashes, new_fields, new_bookscan_tags, hide_paused, open_issues))
 
         try:
             existing = shopify.find_by_sku(isbn)
@@ -1477,12 +1591,13 @@ def _run_sync_inner():
                 log.info(f"DETAIL_C [{isbn}] {detail}")
                 created_list.append([isbn, p["title"], detail])
 
-            # Data quality warnings
-            issues = _check_warnings(p)
+            # Data quality warnings (+ a big price change), remembered until fixed
+            issues = book_issues(p, prev_fields.get(isbn))
             if issues:
                 log.info(f"WARN     [{isbn}] {p['title']} ||| {' | '.join(issues)}")
                 warnings += 1
                 warning_list.append([isbn, p["title"], " | ".join(issues)])
+            record_issues(open_issues, isbn, p["title"], issues, today)
 
             # Record hash and field snapshot so next run can detect changes and diff them
             new_hashes[isbn] = product_hash(p)
@@ -1494,13 +1609,7 @@ def _run_sync_inner():
             error_list.append([isbn, p["title"], str(e)])
 
     # Persist state
-    save_state({
-        "last_run":      datetime.now().isoformat(),
-        "hashes":        new_hashes,
-        "fields":        new_fields,
-        "bookscan_tags": new_bookscan_tags,
-        "hide_paused":   hide_paused,
-    })
+    save_state(build_state(new_hashes, new_fields, new_bookscan_tags, hide_paused, open_issues))
 
     log.info("=" * 60)
     log.info(f"Sync complete — Created: {created}  Updated: {updated}  Hidden: {len(hidden_list)}  Warnings: {warnings}  Errors: {errors}")
@@ -1516,6 +1625,7 @@ def _run_sync_inner():
             hidden=len(hidden_list),
             created_items=created_list, updated_items=updated_list,
             warning_items=warning_list, error_items=error_list,
+            open_issues=len(open_issues), open_issue_items=open_issue_items(open_issues),
         )
 
     # One pop-up per finished run. Louisa uses it as her sign the sync is working,
