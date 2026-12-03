@@ -286,14 +286,14 @@ class ShopifyAPI:
 
     def find_products_by_sku(self, sku):
         """
-        Return every product with a variant of this exact SKU as [(product_id, status)],
+        Return every product with a variant of this exact SKU as [(product_id, status, title)],
         status lower-case ("active", "draft", "archived"). Looks at up to 5 matches so a
         duplicate product left over from the old duplicate-creation bug is hidden too.
         """
         query = """
         query findProductsBySku($q: String!) {
           productVariants(first: 5, query: $q) {
-            edges { node { product { id status } } }
+            edges { node { product { id status title } } }
           }
         }
         """
@@ -302,8 +302,8 @@ class ShopifyAPI:
         found = {}
         for e in edges:
             prod = e["node"]["product"]
-            found[int(prod["id"].rsplit("/", 1)[-1])] = prod["status"].lower()
-        return list(found.items())
+            found[int(prod["id"].rsplit("/", 1)[-1])] = (prod["status"].lower(), prod.get("title") or "")
+        return [(pid, status, title) for pid, (status, title) in found.items()]
 
     def set_product_status(self, product_id, status):
         """Change only a product's status ("active" / "draft")."""
@@ -935,6 +935,9 @@ def to_shopify_product(p, image=None, is_new=False, variant_id=None, prev_booksc
 # DROPPED BOOKS — hide books that are no longer for the web in Bookscan
 # ─────────────────────────────────────────────────────────────────────────────
 
+UNKNOWN_TITLE = "(title unknown)"
+
+
 def find_dropped(known, products, reasons, prev_fields):
     """
     Books the sync handled before (`known`) that are not in this run's web products.
@@ -942,7 +945,7 @@ def find_dropped(known, products, reasons, prev_fields):
     """
     current = {p["isbn"] for p in products}
     return {
-        isbn: (prev_fields.get(isbn, {}).get("title") or "(title unknown)",
+        isbn: (prev_fields.get(isbn, {}).get("title") or UNKNOWN_TITLE,
                reasons.get(isbn, "No longer in Bookscan"))
         for isbn in sorted(known - current)
     }
@@ -961,16 +964,17 @@ def write_hide_preview(dropped):
 def hide_dropped_book(shopify, isbn):
     """
     Set every Active Shopify copy of a dropped book to Draft. Never deletes.
-    Returns "hidden" (at least one copy set to Draft), "left" (in Shopify but not
-    Active, e.g. Louisa already hid it, so it is left alone) or "absent".
+    Returns (action, shopify_title). action is "hidden" (at least one copy set to
+    Draft), "left" (in Shopify but not Active, e.g. Louisa already hid it, so it is
+    left alone) or "absent". shopify_title is "" when absent.
     """
     matches = shopify.find_products_by_sku(isbn)
     if not matches:
-        return "absent"
-    active = [pid for pid, status in matches if status == "active"]
+        return "absent", ""
+    active = [pid for pid, status, _ in matches if status == "active"]
     for pid in active:
         shopify.set_product_status(pid, "draft")
-    return "hidden" if active else "left"
+    return ("hidden" if active else "left"), matches[0][2]
 
 
 def process_dropped(shopify, dropped, new_hashes, new_fields):
@@ -990,11 +994,13 @@ def process_dropped(shopify, dropped, new_hashes, new_fields):
     hidden_items, error_items = [], []
     for isbn, (title, reason) in dropped.items():
         try:
-            action = hide_dropped_book(shopify, isbn)
+            action, shopify_title = hide_dropped_book(shopify, isbn)
         except Exception as e:
             log.error(f"Error    [{isbn}] {title} — could not hide from website: {e}")
             error_items.append([isbn, title, f"Could not hide from website: {e}"])
             continue
+        if title == UNKNOWN_TITLE and shopify_title:
+            title = shopify_title          # older sync state has no title; Shopify does
         new_hashes.pop(isbn, None)
         if action != "left":
             new_fields.pop(isbn, None)

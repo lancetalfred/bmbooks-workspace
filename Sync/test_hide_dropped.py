@@ -14,7 +14,7 @@ import bookscan_sync as bs  # noqa: E402
 
 
 class FakeShopify:
-    """Records status changes. `catalogue` maps SKU -> [(product_id, status)]."""
+    """Records status changes. `catalogue` maps SKU -> [(product_id, status, title)]."""
 
     def __init__(self, catalogue, fail=()):
         self.catalogue = catalogue
@@ -44,9 +44,9 @@ def test_find_dropped_reasons_and_titles():
 
 def test_process_dropped_actions():
     shop = FakeShopify({
-        "ACTIVE":  [(1, "active")],
-        "DRAFTED": [(2, "draft")],                  # Louisa hid it herself
-        "DUPES":   [(3, "active"), (4, "active")],  # duplicate products, both live
+        "ACTIVE":  [(1, "active", "Title ACTIVE")],
+        "DRAFTED": [(2, "draft", "Title DRAFTED")],                           # Louisa hid it herself
+        "DUPES":   [(3, "active", "Title DUPES"), (4, "active", "Title DUPES")],  # duplicates, both live
     }, fail={"ERR"})
     dropped = {isbn: (f"Title {isbn}", "reason") for isbn in ("ACTIVE", "DRAFTED", "ABSENT", "DUPES", "ERR")}
     hashes = {isbn: "h" for isbn in dropped}
@@ -69,8 +69,14 @@ def test_process_dropped_actions():
     assert [e[0] for e in errors] == ["ERR"], errors
 
 
+def test_unknown_title_is_filled_from_shopify():
+    shop = FakeShopify({"Y": [(7, "active", "Real Title From Shopify")]})
+    hidden, _ = bs.process_dropped(shop, {"Y": (bs.UNKNOWN_TITLE, "reason")}, {"Y": "h"}, {})
+    assert hidden[0][1] == "Real Title From Shopify", hidden
+
+
 def test_known_shrinks_so_each_book_is_handled_once():
-    shop = FakeShopify({"X": [(9, "active")]})
+    shop = FakeShopify({"X": [(9, "active", "X")]})
     hashes, fields = {"X": "h", "KEEP": "h"}, {"X": {"title": "X"}, "KEEP": {"title": "K"}}
     bs.process_dropped(shop, {"X": ("X", "reason")}, hashes, fields)
     # Next run: X is no longer known, so it can't be found as dropped again.
