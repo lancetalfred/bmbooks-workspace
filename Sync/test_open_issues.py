@@ -43,6 +43,16 @@ def test_zero_price_book_stays_open_until_priced():
     assert issues == {}, issues                                    # 0 -> price is not a price jump
 
 
+def test_only_price_problems_stay_on_the_list():
+    oi = {}
+    bs.record_issues(oi, "A", "Pencil case", ["Missing author", "Unknown binding: FO"], "2026-12-04")
+    assert oi == {}                                   # shows for the run only, not kept
+    bs.record_issues(oi, "B", "Hometown", ["No price — synced as Draft", "Missing author"], "2026-12-04")
+    assert oi["B"]["issues"] == ["No price — synced as Draft"], oi
+    bs.record_issues(oi, "C", "Typo", ["Price changed a lot: $24.99 → $249.90 — check in Bookscan"], "2026-12-04")
+    assert "C" in oi
+
+
 def test_since_date_is_kept_while_issues_change():
     issues = run({}, [book(price=0.0, author="")], {}, DAY1)
     run(issues, [book(price=0.0, author="Fixed Author")], {}, DAY3)

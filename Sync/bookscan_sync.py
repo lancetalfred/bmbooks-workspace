@@ -601,8 +601,21 @@ def book_issues(p, prev_snapshot=None):
     return issues
 
 
+# Only problems that cost sales or money stay on the to-fix list until fixed.
+# Others (missing author, unknown binding) still show for the run they happen,
+# but don't keep BookKeeper orange: they're common on non-book stock and would
+# swamp the list (~1,100 of ~1,230 seeded books on 4 Dec). Decided by Lance 4 Dec.
+PERSISTENT_ISSUE_PREFIXES = ("No price", "Price changed a lot")
+
+
+def persistent_issues(issues):
+    return [i for i in issues if i.startswith(PERSISTENT_ISSUE_PREFIXES)]
+
+
 def record_issues(open_issues, isbn, title, issues, today):
-    """Add/refresh a processed book's open issues (keeping the first 'since'), or clear them."""
+    """Add/refresh a processed book's open issues (keeping the first 'since'), or clear them.
+    Only persistent issues (see PERSISTENT_ISSUE_PREFIXES) are kept."""
+    issues = persistent_issues(issues)
     if issues:
         since = (open_issues.get(isbn) or {}).get("since") or today
         open_issues[isbn] = {"title": title, "issues": list(issues), "since": since}
