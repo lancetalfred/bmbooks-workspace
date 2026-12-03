@@ -28,16 +28,10 @@ const cards = [
     to: '/troubleshooting',
   },
   {
-    icon: '🚀',
-    title: 'Go-Live Day',
-    description: 'Steps for the day the site goes live.',
-    to: '/go-live-checklist',
-  },
-  {
-    icon: '🖥️',
-    title: 'Shop Machine',
-    description: 'How to restart the sync, deploy updates, and recover from errors.',
-    to: '/setup/shop-machine',
+    icon: '🔄',
+    title: 'How the sync works',
+    description: 'A picture of what happens every hour, and why a book is live or hidden.',
+    to: '/sync/how-it-works',
   },
 ];
 
@@ -56,7 +50,7 @@ export default function Home() {
               products, prices, stock levels, and cover images.
             </p>
             <div className={styles.heroStats}>
-              <div className={styles.stat}><span className={styles.statNum}>38,013</span><span className={styles.statLabel}>products</span></div>
+              <div className={styles.stat}><span className={styles.statNum}>~40,000</span><span className={styles.statLabel}>products</span></div>
               <div className={styles.statDivider}/>
               <div className={styles.stat}><span className={styles.statNum}>1 hr</span><span className={styles.statLabel}>sync cycle</span></div>
               <div className={styles.statDivider}/>
