@@ -3,6 +3,13 @@ import { debounce, onDocumentLoaded, setHeaderMenuStyle } from '@theme/utilities
 import { MegaMenuHoverEvent } from '@theme/events';
 
 /**
+ * BMBooks: grace period before a dropdown closes after the pointer leaves it.
+ * Without it the menu shut the instant the pointer paused or slipped between
+ * the menu bar and the dropdown (Louisa, 4 Dec). Re-entering cancels the close.
+ */
+const CLOSE_DELAY_MS = 250;
+
+/**
  * A custom element that manages a header menu.
  *
  * @typedef {Object} State
@@ -34,6 +41,7 @@ class HeaderMenu extends Component {
     super.disconnectedCallback();
     window.removeEventListener('resize', this.#resizeListener);
     document.body.removeEventListener('pointermove', this.#onPointerMove);
+    this.#cancelClose();
     if (this.#state.activeItem) {
       this.#stopPointerTracking(this.#state.activeItem);
     }
@@ -65,6 +73,17 @@ class HeaderMenu extends Component {
   #pointerIdleTimer;
 
   /**
+   * Pending delayed close (see CLOSE_DELAY_MS).
+   * @type {ReturnType<typeof setTimeout> | undefined}
+   */
+  #closeTimer;
+
+  #cancelClose() {
+    clearTimeout(this.#closeTimer);
+    this.#closeTimer = undefined;
+  }
+
+  /**
    * Last known pointer position for Safari hit-test reconciliation.
    * @type {{ x: number, y: number }}
    */
@@ -82,15 +101,15 @@ class HeaderMenu extends Component {
     this.#lastPointer.y = event.clientY;
 
     const moving = Math.abs(event.movementX) >= 1 || event.movementY >= 1;
-    activeLink.dataset.safetyBox = `${moving}`;
+    // BMBooks: keep the bridge between the menu word and its dropdown in place
+    // while the dropdown is open. The stock theme removed it 50 ms after the
+    // pointer stopped, so pausing on the way down closed the menu.
+    activeLink.dataset.safetyBox = 'true';
 
     clearTimeout(this.#pointerIdleTimer);
     if (moving) {
       this.#pointerIdleTimer = setTimeout(() => {
-        if (this.#state.activeItem) {
-          this.#state.activeItem.dataset.safetyBox = 'false';
-          this.#reconcilePointerTarget();
-        }
+        if (this.#state.activeItem) this.#reconcilePointerTarget();
       }, 50);
     } else {
       this.#reconcilePointerTarget();
@@ -166,6 +185,7 @@ class HeaderMenu extends Component {
    * @param {PointerEvent | FocusEvent} event
    */
   activate = (event) => {
+    this.#cancelClose(); // back over the menu (same or another item): keep it open
     this.dispatchEvent(new MegaMenuHoverEvent());
 
     if (!(event.target instanceof Element) || !this.headerComponent) return;
@@ -269,7 +289,15 @@ class HeaderMenu extends Component {
       return;
     }
 
-    this.#deactivate();
+    if (event.type === 'pointerleave') {
+      // Mouse: wait a moment, so a pause or small slip doesn't close the dropdown.
+      const item = this.#state.activeItem;
+      this.#cancelClose();
+      this.#closeTimer = setTimeout(() => this.#deactivate(item), CLOSE_DELAY_MS);
+      return;
+    }
+
+    this.#deactivate(); // keyboard (blur): close straight away
   }
 
   /**
