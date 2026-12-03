@@ -78,6 +78,26 @@ def split_warning(item):
     return "warning", [isbn, title, issue]
 
 
+def summary_lists(summary):
+    """(warning_rows, hidden_rows) for the Warnings and Hidden buttons. Pure.
+
+    Newer summaries carry open_issue_items: every book still to fix in Bookscan
+    ([isbn, title, issues, since]), not just this run's. Those replace this run's
+    book warnings; "Hiding paused" still comes from warning_items. Older summaries
+    fall back to warning_items alone.
+    """
+    has_open = "open_issue_items" in summary
+    warnings, hidden = [], []
+    for item in summary.get("warning_items") or []:
+        kind, row = split_warning(item)
+        if kind == "hidden":
+            hidden.append(row)
+        elif not has_open or row[1] == HIDING_PAUSED:
+            warnings.append(row)
+    warnings.extend(list(row) for row in summary.get("open_issue_items") or [])
+    return warnings, hidden
+
+
 # ── Health: one headline from the last run's summary, the lock and the clock ──
 # The sync writes last_run_summary.json after every real run (ok or failed) and
 # touches sync.lock while it works. See "RUN HEALTH" in bookscan_sync.py.
@@ -140,6 +160,8 @@ def derive_state(summary, lock_mtime, now):
             paused = True
         else:
             to_fix += 1
+    if "open_issue_items" in summary:   # every book still to fix, not just this run's
+        to_fix = len(summary.get("open_issue_items") or [])
     if to_fix:
         return ATTENTION, f"{to_fix} book{'s' if to_fix != 1 else ''} to fix in Bookscan"
     if paused:
@@ -287,7 +309,7 @@ class BookKeeperApp:
         self.warnings_btn = tk.Button(counts_frame, text="Warnings: 0",
                                       font=("Segoe UI", 10, "bold"), fg="#cc6600",
                                       bg=BG, relief="flat", cursor="hand2",
-                                      command=lambda: self._show_detail("Warnings", self.warning_items, ["ISBN", "Title", "Issues"]))
+                                      command=lambda: self._show_detail("Warnings", self.warning_items, ["ISBN", "Title", "Issues", "Since"]))
         self.warnings_btn.pack(side="left", padx=(0, 24))
         ToolTip(self.warnings_btn, "Books with something missing in Bookscan (e.g. no price), and 'Hiding paused' — click to see which")
 
@@ -360,10 +382,7 @@ class BookKeeperApp:
         self.created_items[:] = data.get("created_items", [])
         self.updated_items[:] = data.get("updated_items", [])
         self.error_items[:]   = data.get("error_items", [])
-        self.warning_items.clear()
-        self.hidden_items.clear()
-        for item in data.get("warning_items", []):
-            self._add_warning(item)
+        self.warning_items[:], self.hidden_items[:] = summary_lists(data)
         self._refresh_counts()
 
     @staticmethod
@@ -637,7 +656,7 @@ class BookKeeperApp:
         vsb.config(command=tree.yview)
         hsb.config(command=tree.xview)
 
-        col_widths = {"ISBN": 130, "Title": 260, "Details": 400, "Changed": 360, "Issues": 300, "Reason": 300}
+        col_widths = {"ISBN": 130, "Title": 260, "Details": 400, "Changed": 360, "Issues": 300, "Reason": 300, "Since": 90}
         for col in columns:
             tree.heading(col, text=col)
             tree.column(col, width=col_widths.get(col, 200), minwidth=80)
