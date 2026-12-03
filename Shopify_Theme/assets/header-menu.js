@@ -266,7 +266,29 @@ class HeaderMenu extends Component {
     this.#setFullOpenHeaderHeight(finalHeight);
     this.style.setProperty('--submenu-opacity', '1');
     this.#startPointerTracking(item, previouslyActiveItem);
+    if (submenu && isDefaultSlot) this.#remeasure(item, submenu);
   };
+
+  /**
+   * BMBooks: measure the dropdown again once it has rendered. The first
+   * measurement can happen before a long list (e.g. Non-Fiction) has finished
+   * drawing; the dropdown is clipped to that height, and the pointer below the
+   * clip counts as "outside", so the menu closed halfway down (4 Dec recording).
+   * @param {HTMLElement} item
+   * @param {HTMLElement} submenu
+   */
+  #remeasure(item, submenu) {
+    const update = () => {
+      if (this.#state.activeItem !== item) return;
+      const height = submenu.offsetHeight;
+      if (height > 0) {
+        this.headerComponent?.style.setProperty('--submenu-height', `${height}px`);
+        this.#setFullOpenHeaderHeight(height);
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(update));
+    setTimeout(update, 200);
+  }
 
   /**
    * Deactivate the active item after a delay
