@@ -37,7 +37,7 @@ from dbfread import DBF
 # ─────────────────────────────────────────────────────────────────────────────
 
 SHOPIFY_STORE_URL    = os.environ.get("SHOPIFY_STORE_URL", "bruce-mckenzie-booksellers.myshopify.com")
-SHOPIFY_ACCESS_TOKEN = os.environ["SHOPIFY_ACCESS_TOKEN"]
+SHOPIFY_ACCESS_TOKEN = os.environ.get("SHOPIFY_ACCESS_TOKEN", "")   # checked at run time, so a missing token is recorded as a failed run
 
 # DBF file paths — Z:\bookscan on the shop machine, confirmed via dry-run 2026-05-12.
 # Mapped drive — actual location may be a network share or local subfolder.
@@ -228,7 +228,7 @@ class ShopifyAPI:
 
     def _request(self, method, endpoint, data=None):
         url = f"{self.base}/{endpoint}"
-        response = requests.request(method, url, headers=self.headers, json=data)
+        response = requests.request(method, url, headers=self.headers, json=data, timeout=HTTP_TIMEOUT)
         time.sleep(0.6)   # ~1.6 req/sec — safely under Shopify Basic plan limit
         response.raise_for_status()
         return response.json()
@@ -237,7 +237,7 @@ class ShopifyAPI:
         """Send a GraphQL admin API request. Raises on transport or GraphQL errors."""
         url = f"{self.base}/graphql.json"
         payload = {"query": query, "variables": variables or {}}
-        response = requests.post(url, headers=self.headers, json=payload)
+        response = requests.post(url, headers=self.headers, json=payload, timeout=HTTP_TIMEOUT)
         time.sleep(0.6)
         response.raise_for_status()
         result = response.json()
@@ -442,9 +442,28 @@ def load_state():
     return {"last_run": None, "hashes": {}, "fields": {}, "bookscan_tags": {}}
 
 
+def _write_json_atomic(path, data, **dump_kwargs):
+    """Write JSON to a temp file, then swap it in. A power cut mid-write leaves
+    the old file intact instead of a half-written one that breaks the next run."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, **dump_kwargs)
+        f.flush()
+        os.fsync(f.fileno())
+    # On Windows the swap is refused while another process (BookKeeper) has the
+    # file open for a moment, so retry briefly before giving up.
+    for attempt in range(10):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 9:
+                raise
+            time.sleep(0.2)
+
+
 def save_state(state):
-    with open(STATE_FILE, "w") as f:
-        json.dump(state, f, indent=2)
+    _write_json_atomic(STATE_FILE, state, indent=2)   # ensure_ascii default: file stays plain ASCII
 
 
 def _field_snapshot(p):
@@ -992,7 +1011,9 @@ def process_dropped(shopify, dropped, new_hashes, new_fields):
     Returns (hidden_items, error_items) in BookKeeper's [isbn, title, text] shape.
     """
     hidden_items, error_items = [], []
-    for isbn, (title, reason) in dropped.items():
+    for n, (isbn, (title, reason)) in enumerate(dropped.items(), 1):
+        if n % 25 == 0:
+            heartbeat()                       # a big hide run can take ~45 min
         try:
             action, shopify_title = hide_dropped_book(shopify, isbn)
         except Exception as e:
@@ -1014,12 +1035,190 @@ def process_dropped(shopify, dropped, new_hashes, new_fields):
     return hidden_items, error_items
 
 
+# ─────────────────────────────────────────────────────────────────────────────
+# RUN HEALTH — lock + heartbeat, run outcome, plain-English failure reasons
+# ─────────────────────────────────────────────────────────────────────────────
+# sync.lock holds the PID of the running sync and is touched as it works (the
+# heartbeat). A lock untouched for LOCK_STALE_SECONDS belongs to a run that
+# died (power cut, killed), so the next run takes it over.
+# last_run_summary.json records the outcome of every real run, ok or failed,
+# so BookKeeper can tell "working" from "broken".
+
+SUMMARY_FILE       = os.path.join(_BASE_DIR, "last_run_summary.json")
+LOCK_STALE_SECONDS = 15 * 60
+HTTP_TIMEOUT       = (10, 60)   # connect, read seconds: a hung call fails instead of stalling the heartbeat
+RECORDED_KINDS     = {"delta", "full", "backlog"}   # dry runs and --isbn runs don't change what BookKeeper shows
+
+
+class MissingTokenError(RuntimeError):
+    pass
+
+
+def _pid_alive(pid):
+    """True if a process with this PID is running."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x1000, False, pid)       # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        k32.CloseHandle(handle)
+        return code.value == 259                           # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _lock_owner(path):
+    try:
+        with open(path, "r") as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def acquire_lock(path=None, stale_after=LOCK_STALE_SECONDS, now=None):
+    """Return True if this run now holds the lock, False if another run has it.
+
+    A lock with no heartbeat for `stale_after` seconds is taken over only if the
+    process that wrote it has gone (power cut, killed). If that process is still
+    alive but silent, it's stuck: leave it, so two runs never write at once.
+    BookKeeper shows "Sync stopped partway" until someone looks.
+    """
+    path = path or LOCK_FILE
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                age = (time.time() if now is None else now) - os.path.getmtime(path)
+            except FileNotFoundError:
+                continue                      # released in between: try again
+            if age < stale_after:
+                return False
+            owner = _lock_owner(path)
+            if _pid_alive(owner):
+                log.warning(f"Sync process {owner} has the lock but no heartbeat for {int(age // 60)} min — leaving it")
+                return False
+            log.warning(f"Taking over a stale lock (no heartbeat for {int(age // 60)} min, process gone)")
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
+
+
+def release_lock(path=None):
+    """Remove the lock, but only if this process still owns it."""
+    path = path or LOCK_FILE
+    if _lock_owner(path) == os.getpid():
+        Path(path).unlink(missing_ok=True)
+
+
+def heartbeat(path=None):
+    """Mark the running sync as alive (refreshes the lock's modified time)."""
+    try:
+        os.utime(path or LOCK_FILE, None)
+    except OSError:
+        pass
+
+
+def run_kind():
+    if DRY_RUN:
+        return "dry"
+    if ISBN_FILTER:
+        return "isbn"
+    if HIDE_BACKLOG:
+        return "backlog"
+    return "full" if FULL_SYNC else "delta"
+
+
+def failure_reason(exc):
+    """Map an exception to a short reason Louisa can read. Details go to the log."""
+    if isinstance(exc, MissingTokenError):
+        return "Shopify login failed"
+    if isinstance(exc, requests.HTTPError):    # check requests errors before OSError: they subclass it
+        code = exc.response.status_code if exc.response is not None else None
+        return "Shopify login failed" if code in (401, 403) else "Shopify had a problem"
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return "No internet, or Shopify unreachable"
+    if "DBF schema validation failed" in str(exc):
+        return "Bookscan files changed"
+    if isinstance(exc, json.JSONDecodeError):
+        return "Sync record damaged"
+    if isinstance(exc, OSError):
+        return "Can't read the Bookscan files"
+    return "Unexpected problem"
+
+
+def _n(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def success_toast(created, updated, hidden, to_fix, errors, hide_paused):
+    """(title, message) for the pop-up after a finished run."""
+    extras = []
+    if hidden:
+        extras.append(f"{hidden} hidden")
+    if to_fix:
+        extras.append(f"{_n(to_fix, 'book')} to fix")
+    if hide_paused:
+        extras.append("hiding paused")
+    if errors:
+        extras.append(f"{_n(errors, 'book')} failed")
+    message = f"Bookscan ↔ Shopify sync successful — {created} new, {updated} updated"
+    if extras:
+        message += " · " + " · ".join(extras)
+    title = "BookKeeper ⚠" if (errors or to_fix or hide_paused) else "BookKeeper ✓"
+    return title, message
+
+
+def write_summary(status, kind, **fields):
+    """Record a run's outcome for BookKeeper. `finished_utc` is epoch seconds (immune to daylight saving)."""
+    data = {
+        "status":       status,
+        "kind":         kind,
+        "completed":    datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "finished_utc": int(time.time()),
+        "created": 0, "updated": 0, "errors": 0, "warnings": 0, "hidden": 0,
+        "created_items": [], "updated_items": [], "warning_items": [], "error_items": [],
+    }
+    data.update(fields)
+    _write_json_atomic(SUMMARY_FILE, data, indent=2, ensure_ascii=False)
+
+
 def run_sync():
-    Path(LOCK_FILE).touch()
+    if not acquire_lock():
+        log.info("Another sync is already running — skipping this one")
+        return
+    kind = run_kind()
     try:
         _run_sync_inner()
+    except Exception as e:
+        reason = failure_reason(e)
+        log.exception(f"Sync failed — {reason}")
+        if kind in RECORDED_KINDS:
+            try:
+                write_summary("failed", kind, reason=reason)
+            except Exception:
+                log.exception("Could not record the failed run")
+        _notify("BookKeeper ✖", f"Sync failed — {reason}. Contact Lance.")
+        if ONCE:
+            raise                              # non-zero exit, so Task Scheduler shows the failure too
     finally:
-        Path(LOCK_FILE).unlink(missing_ok=True)
+        release_lock()
 
 
 def _run_sync_inner():
@@ -1035,8 +1234,6 @@ def _run_sync_inner():
     if DRY_RUN:
         log.info("DRY RUN — no Shopify API calls will be made")
 
-    _notify("BookKeeper", f"Sync started — {'full sync' if FULL_SYNC else 'delta sync'}")
-
     state = load_state()
     prev_hashes       = state.get("hashes", {})
     prev_fields       = state.get("fields", {})
@@ -1046,6 +1243,7 @@ def _run_sync_inner():
     known        = set(prev_hashes)
     skip_reasons = {}
     products     = read_products(reasons_out=skip_reasons, watch=known)
+    heartbeat()
     dropped      = find_dropped(known, products, skip_reasons, prev_fields)
     if dropped:
         log.info(f"Dropped out of the sync since last run: {len(dropped):,} book(s)")
@@ -1118,6 +1316,8 @@ def _run_sync_inner():
         log.info("Set DRY_RUN = False (or remove --dry-run) to push to Shopify")
         return
 
+    if not SHOPIFY_ACCESS_TOKEN:
+        raise MissingTokenError("SHOPIFY_ACCESS_TOKEN is not set for this Windows account")
     shopify     = ShopifyAPI(SHOPIFY_STORE_URL, SHOPIFY_ACCESS_TOKEN)
     location_id = shopify.get_location_id()
 
@@ -1146,16 +1346,20 @@ def _run_sync_inner():
                 _notify("BookKeeper ⚠", f"Hiding paused: {hide_paused} books dropped out at once")
         else:
             hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
-            warning_list.extend(hidden_list)
-            warnings += len(hidden_list)
+            warning_list.extend(hidden_list)          # BookKeeper shows these under Hidden, not Warnings
             error_list.extend(hide_errors)
             errors += len(hide_errors)
+            # Save now, so a crash later in the run doesn't make the next run
+            # mistake these for books Louisa drafted herself.
+            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
 
     for i, p in enumerate(to_process, 1):
         isbn = p["isbn"]
+        heartbeat()                               # every book: a full sync's creates can take ~10 s each
 
         if i % 100 == 0:
             log.info(f"  Progress: {i}/{len(to_process)} — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
+            heartbeat()
             save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
 
         try:
@@ -1238,29 +1442,19 @@ def _run_sync_inner():
         log.info(f"Next run in {SYNC_INTERVAL_HOURS} hours")
     log.info("=" * 60)
 
-    summary_path = os.path.join(_BASE_DIR, "last_run_summary.json")
-    with open(summary_path, "w", encoding="utf-8") as f:
-        json.dump({
-            "completed":     datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "created":       created,
-            "updated":       updated,
-            "errors":        errors,
-            "warnings":      warnings,
-            "created_items": created_list,
-            "updated_items": updated_list,
-            "warning_items": warning_list,
-            "error_items":   error_list,
-            "hidden":        len(hidden_list),
-        }, f, indent=2, ensure_ascii=False)
+    kind = run_kind()
+    if kind in RECORDED_KINDS:
+        write_summary(
+            "ok", kind,
+            created=created, updated=updated, errors=errors, warnings=warnings,
+            hidden=len(hidden_list),
+            created_items=created_list, updated_items=updated_list,
+            warning_items=warning_list, error_items=error_list,
+        )
 
-    if errors > 0:
-        _notify("BookKeeper ⚠", f"Sync finished with {errors} error(s) — open BookKeeper to review")
-    elif hidden_list:
-        _notify("BookKeeper", f"Sync complete — {len(hidden_list)} book(s) hidden from the website — open BookKeeper to see why")
-    elif warnings > 0:
-        _notify("BookKeeper ⚠", f"Sync complete — {warnings} data warning(s) — open BookKeeper to review")
-    else:
-        _notify("BookKeeper", f"Sync complete — Created: {created}  Updated: {updated}  Errors: 0")
+    # One pop-up per finished run. Louisa uses it as her sign the sync is working,
+    # so it always says "successful", with anything to look at added after.
+    _notify(*success_toast(created, updated, len(hidden_list), warnings, errors, hide_paused))
 
 
 # ─────────────────────────────────────────────────────────────────────────────

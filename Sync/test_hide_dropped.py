@@ -84,6 +84,17 @@ def test_known_shrinks_so_each_book_is_handled_once():
     assert again == {}, again
 
 
+def test_bookkeeper_window_counts_hidden_separately():
+    # The window must recognise the sync's hidden rows, or they show as warnings
+    # ("action needed") again. Imported here: the GUI needs tkinter.
+    import bookkeeper_gui as gui
+    shop = FakeShopify({"H": [(5, "active", "Book H")]})
+    hidden, _ = bs.process_dropped(shop, {"H": ("Book H", "Bookscan status OP is not for the web")}, {"H": "h"}, {})
+    assert gui.split_warning(hidden[0]) == ("hidden", ["H", "Book H", "Bookscan status OP is not for the web"])
+    assert gui.split_warning(["X", "Book X", "No price — synced as Draft"])[0] == "warning"
+    assert gui.split_warning(["—", gui.HIDING_PAUSED, "2,028 books dropped out"])[0] == "warning"
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:
