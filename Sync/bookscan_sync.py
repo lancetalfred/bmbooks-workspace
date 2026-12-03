@@ -20,6 +20,7 @@ import sys
 import os
 import time
 import base64
+import csv
 import hashlib
 import logging
 import schedule
@@ -126,6 +127,13 @@ DEPARTMENT_EXCLUDE = {
 # Keep False before go-live bulk-activate. Flip to True after bulk-activate is done.
 AUTO_PUBLISH = True
 
+# Books the sync handled before that have now dropped out in Bookscan (off the web list,
+# not-for-web status or department, no title, or gone) are set to Draft in Shopify — never
+# deleted. If more than this many drop out in one run, none are hidden and BookKeeper warns
+# instead: a guard against a damaged or half-copied Bookscan file hiding live books.
+# After checking the list (--dry-run shows it), run once with --hide-backlog to lift the limit.
+MAX_AUTO_HIDE = 50
+
 # Sync settings
 SYNC_INTERVAL_HOURS = 1
 LOG_FILE            = os.path.join(_BASE_DIR, "bookscan_sync.log")
@@ -134,6 +142,8 @@ FULL_SYNC           = "--full"    in sys.argv
 ONCE                = "--once"    in sys.argv
 MAX_PRODUCTS        = None   # limit for testing — set to None for full production sync
 ISBN_FILTER         = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--isbn=")), None)
+HIDE_BACKLOG        = "--hide-backlog" in sys.argv   # lift MAX_AUTO_HIDE for one reviewed run
+HIDE_PREVIEW_FILE   = os.path.join(_BASE_DIR, "hide_preview.csv")
 LOCK_FILE           = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sync.lock")
 
 
@@ -273,6 +283,31 @@ class ShopifyAPI:
         product_id        = int(node["product"]["id"].rsplit("/", 1)[-1])
         inventory_item_id = int(node["inventoryItem"]["id"].rsplit("/", 1)[-1])
         return product_id, variant_id, inventory_item_id
+
+    def find_products_by_sku(self, sku):
+        """
+        Return every product with a variant of this exact SKU as [(product_id, status)],
+        status lower-case ("active", "draft", "archived"). Looks at up to 5 matches so a
+        duplicate product left over from the old duplicate-creation bug is hidden too.
+        """
+        query = """
+        query findProductsBySku($q: String!) {
+          productVariants(first: 5, query: $q) {
+            edges { node { product { id status } } }
+          }
+        }
+        """
+        result = self._graphql(query, {"q": f'sku:"{sku}"'})
+        edges = result.get("data", {}).get("productVariants", {}).get("edges", [])
+        found = {}
+        for e in edges:
+            prod = e["node"]["product"]
+            found[int(prod["id"].rsplit("/", 1)[-1])] = prod["status"].lower()
+        return list(found.items())
+
+    def set_product_status(self, product_id, status):
+        """Change only a product's status ("active" / "draft")."""
+        return self.update_product(product_id, {"id": product_id, "status": status})
 
     def create_product(self, product_data):
         result = self._request("POST", "products.json", {"product": product_data})
@@ -629,12 +664,20 @@ def _format_author(raw):
     return f"{first} {last}"
 
 
-def read_products():
+def read_products(reasons_out=None, watch=None):
     """
     Read all web-listed products from MASTER.DBF, joined with PUBLISHER.DBF.
     Only includes ISBNs present in WEBLIST with INACTIVE=False.
     Returns a list of normalised product dicts.
+
+    reasons_out: optional dict, filled with {isbn: plain-English reason} for each
+    skipped MASTER record whose ISBN is in `watch` (all ISBNs if watch is None).
+    Used to tell Louisa why a book was hidden from the website.
     """
+    def _skip(isbn, reason):
+        if reasons_out is not None and (watch is None or isbn in watch):
+            reasons_out[isbn] = reason
+
     pub_map          = load_publisher_map()
     web_isbns        = load_weblist()        # {isbn: (maincat_id, subcat_id)}
     maincat_map, subcat_map = load_category_maps()
@@ -649,20 +692,24 @@ def read_products():
 
         # Only sync products listed on the website
         if isbn not in web_isbns:
+            _skip(isbn, "Not on the Bookscan web list (or marked inactive there)")
             continue
 
         cstatus = (r.get("CSTATUS") or "").strip()
         if cstatus in STATUS_EXCLUDE:
             status_skipped += 1
+            _skip(isbn, f"Bookscan status {cstatus} is not for the web")
             continue
 
         department = (r.get("DEPARTMENT") or "").strip()
         if department in DEPARTMENT_EXCLUDE:
             dept_skipped += 1
+            _skip(isbn, f"Bookscan department {department or '(blank)'} is not for the web")
             continue
 
         title = str(r["TITLE"]).strip()
         if not title or not isbn:
+            _skip(isbn, "No title in Bookscan")
             continue
 
         # Pull enriched fields from PUBLISHER.DBF
@@ -884,6 +931,83 @@ def to_shopify_product(p, image=None, is_new=False, variant_id=None, prev_booksc
 # SYNC JOB
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ─────────────────────────────────────────────────────────────────────────────
+# DROPPED BOOKS — hide books that are no longer for the web in Bookscan
+# ─────────────────────────────────────────────────────────────────────────────
+
+def find_dropped(known, products, reasons, prev_fields):
+    """
+    Books the sync handled before (`known`) that are not in this run's web products.
+    Returns {isbn: (title, reason)}, reason in plain English for Louisa.
+    """
+    current = {p["isbn"] for p in products}
+    return {
+        isbn: (prev_fields.get(isbn, {}).get("title") or "(title unknown)",
+               reasons.get(isbn, "No longer in Bookscan"))
+        for isbn in sorted(known - current)
+    }
+
+
+def write_hide_preview(dropped):
+    """Write the dropped books to a CSV so they can be reviewed before hiding."""
+    with open(HIDE_PREVIEW_FILE, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["ISBN", "Title", "Reason"])
+        for isbn, (title, reason) in dropped.items():
+            w.writerow([isbn, title, reason])
+    log.info(f"  List of {len(dropped):,} dropped book(s) written to {HIDE_PREVIEW_FILE}")
+
+
+def hide_dropped_book(shopify, isbn):
+    """
+    Set every Active Shopify copy of a dropped book to Draft. Never deletes.
+    Returns "hidden" (at least one copy set to Draft), "left" (in Shopify but not
+    Active, e.g. Louisa already hid it, so it is left alone) or "absent".
+    """
+    matches = shopify.find_products_by_sku(isbn)
+    if not matches:
+        return "absent"
+    active = [pid for pid, status in matches if status == "active"]
+    for pid in active:
+        shopify.set_product_status(pid, "draft")
+    return "hidden" if active else "left"
+
+
+def process_dropped(shopify, dropped, new_hashes, new_fields):
+    """
+    Hide each dropped book, then forget its hash so it is handled only once.
+
+    - hidden / absent: hash and field snapshot removed. If the book comes back in
+      Bookscan it is treated like a new book: Active if priced, Draft if $0.
+    - left: only the hash is removed. Its field snapshot stays, so if it comes back
+      its Shopify status is left as it is (a Draft Louisa set herself stays Draft).
+    - bookscan_tags are kept, so a returning book's old category/status tags are
+      replaced rather than kept alongside the new ones.
+    - On an API error the hash is kept, so the next run tries again.
+
+    Returns (hidden_items, error_items) in BookKeeper's [isbn, title, text] shape.
+    """
+    hidden_items, error_items = [], []
+    for isbn, (title, reason) in dropped.items():
+        try:
+            action = hide_dropped_book(shopify, isbn)
+        except Exception as e:
+            log.error(f"Error    [{isbn}] {title} — could not hide from website: {e}")
+            error_items.append([isbn, title, f"Could not hide from website: {e}"])
+            continue
+        new_hashes.pop(isbn, None)
+        if action != "left":
+            new_fields.pop(isbn, None)
+        if action == "hidden":
+            issue = f"Hidden from website — {reason}"
+            log.info(f"WARN     [{isbn}] {title} ||| {issue}")
+            hidden_items.append([isbn, title, issue])
+        else:
+            note = "already hidden in Shopify, left as it is" if action == "left" else "not in Shopify"
+            log.info(f"Dropped  [{isbn}] {title} — {reason} ({note})")
+    return hidden_items, error_items
+
+
 def run_sync():
     Path(LOCK_FILE).touch()
     try:
@@ -912,7 +1036,13 @@ def _run_sync_inner():
     prev_fields       = state.get("fields", {})
     prev_bookscan_tags = state.get("bookscan_tags", {})
 
-    products = read_products()
+    # Books handled before that have dropped out in Bookscan (worked out before any --isbn filter)
+    known        = set(prev_hashes)
+    skip_reasons = {}
+    products     = read_products(reasons_out=skip_reasons, watch=known)
+    dropped      = find_dropped(known, products, skip_reasons, prev_fields)
+    if dropped:
+        log.info(f"Dropped out of the sync since last run: {len(dropped):,} book(s)")
 
     # ISBN filter: --isbn=<isbn> restricts sync to a single product (useful for dry-run inspection)
     if ISBN_FILTER:
@@ -973,6 +1103,12 @@ def _run_sync_inner():
                 log.info(f"  [{p['isbn']}] {p['title']} — ${p['price']:.2f} — stock: {p['stock']}")
             if len(to_process) > 20:
                 log.info(f"  ... and {len(to_process) - 20} more")
+        if dropped and not ISBN_FILTER:
+            log.info(f"DRY RUN — {len(dropped):,} dropped book(s) would be set to Draft if Active in Shopify")
+            write_hide_preview(dropped)
+            if len(dropped) > MAX_AUTO_HIDE and not HIDE_BACKLOG:
+                log.info(f"  More than {MAX_AUTO_HIDE}: a normal run would pause hiding. "
+                         "Review the list, then run once with --once --hide-backlog.")
         log.info("Set DRY_RUN = False (or remove --dry-run) to push to Shopify")
         return
 
@@ -988,12 +1124,33 @@ def _run_sync_inner():
     new_fields        = dict(prev_fields)        # carry forward unchanged field snapshots
     new_bookscan_tags = dict(prev_bookscan_tags) # carry forward unchanged bookscan tag records
 
+    # Hide books that dropped out (before the main loop, so a returning book is
+    # handled by the normal create/update path on a later run).
+    hidden_list = []
+    hide_paused = 0
+    if dropped and not ISBN_FILTER:
+        if len(dropped) > MAX_AUTO_HIDE and not HIDE_BACKLOG:
+            hide_paused = len(dropped)
+            msg = (f"{hide_paused} books dropped out of the web list at once, so none were hidden. "
+                   "Check Bookscan, then ask Lance to review the list.")
+            log.info(f"WARN     [—] Hiding paused ||| {msg}")
+            warning_list.append(["—", "Hiding paused", msg])
+            write_hide_preview(dropped)
+            if hide_paused != state.get("hide_paused", 0):   # notify once per new count, not every hour
+                _notify("BookKeeper ⚠", f"Hiding paused: {hide_paused} books dropped out at once")
+        else:
+            hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
+            warning_list.extend(hidden_list)
+            warnings += len(hidden_list)
+            error_list.extend(hide_errors)
+            errors += len(hide_errors)
+
     for i, p in enumerate(to_process, 1):
         isbn = p["isbn"]
 
         if i % 100 == 0:
             log.info(f"  Progress: {i}/{len(to_process)} — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
-            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags})
+            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
 
         try:
             existing = shopify.find_by_sku(isbn)
@@ -1022,7 +1179,10 @@ def _run_sync_inner():
                 new_bookscan_tags[isbn] = p["tags"]
                 updated += 1
                 log.info(f"Updated  [{isbn}] {p['title']}")
-                diff = _format_diff(prev_fields.get(isbn, {}), _field_snapshot(p))
+                if isbn not in prev_fields and force_status == "active":
+                    diff = "Back on the website — all details refreshed from Bookscan"
+                else:
+                    diff = _format_diff(prev_fields.get(isbn, {}), _field_snapshot(p))
                 log.info(f"DETAIL_U [{isbn}] {diff}")
                 updated_list.append([isbn, p["title"], diff])
                 # Update inventory separately on existing products
@@ -1063,10 +1223,11 @@ def _run_sync_inner():
         "hashes":        new_hashes,
         "fields":        new_fields,
         "bookscan_tags": new_bookscan_tags,
+        "hide_paused":   hide_paused,
     })
 
     log.info("=" * 60)
-    log.info(f"Sync complete — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
+    log.info(f"Sync complete — Created: {created}  Updated: {updated}  Hidden: {len(hidden_list)}  Warnings: {warnings}  Errors: {errors}")
     if not ONCE:
         log.info(f"Next run in {SYNC_INTERVAL_HOURS} hours")
     log.info("=" * 60)
@@ -1083,10 +1244,13 @@ def _run_sync_inner():
             "updated_items": updated_list,
             "warning_items": warning_list,
             "error_items":   error_list,
+            "hidden":        len(hidden_list),
         }, f, indent=2, ensure_ascii=False)
 
     if errors > 0:
         _notify("BookKeeper ⚠", f"Sync finished with {errors} error(s) — open BookKeeper to review")
+    elif hidden_list:
+        _notify("BookKeeper", f"Sync complete — {len(hidden_list)} book(s) hidden from the website — open BookKeeper to see why")
     elif warnings > 0:
         _notify("BookKeeper ⚠", f"Sync complete — {warnings} data warning(s) — open BookKeeper to review")
     else:

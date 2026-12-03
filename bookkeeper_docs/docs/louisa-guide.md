@@ -21,8 +21,9 @@ BookKeeper runs quietly in the background on the shop computer. Every hour it re
 | You add a new book with a title and a price | It appears on the website within 1 hour, set to **Active** |
 | A book sells in-store | The stock count on the website updates within 1 hour |
 | You change a price | The new price shows on the website within 1 hour |
-| You change a book's status to **OP** (Out of Print), **RP** (Reprinting), or **RUC** (Remainder Under Cover) | It disappears from the website within 1 hour |
-| You change a book back to **ACT** (active) | It reappears on the website within 1 hour |
+| You change a book's status to a not-for-web code, such as **OP** (Out of Print) or **AD** (Not To Web) | It disappears from the website within 1 hour. BookKeeper lists it under Warnings with the reason |
+| You take a book off the web list, or move it to a non-web department such as **GFS** (Gifts – non web) | It disappears from the website within 1 hour, listed the same way |
+| You change a book back to **ACT** (active) or put it back on the web list | It reappears on the website within 1 hour (if it has a price) |
 
 ---
 
@@ -33,6 +34,16 @@ A new book will appear on the website as **Active** (visible to customers) autom
 If a book is missing its title, or the price hasn't been entered yet, it will stay in **Draft** (hidden from customers) until both are filled in. Once you add the missing information in Bookscan, the next hourly sync will automatically make it active.
 
 You don't need to do anything in Shopify — it happens on its own.
+
+---
+
+## Hiding a book from the website
+
+- **For good, or for a while:** change it in Bookscan (status, web list or department). Bookscan stays the master record, and the book comes back on its own when you change it back.
+- **Straight away:** set it to **Draft** in Shopify. It stays hidden until you set it back to **Active** in Shopify. Changes in Bookscan won't switch it back on.
+- Books are never deleted from the website, only hidden.
+
+If lots of books drop off the website list at once (more than 50), BookKeeper shows **Hiding paused** instead of hiding them. Let Lance know, so he can check nothing has gone wrong in Bookscan first.
 
 ---
 
