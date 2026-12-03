@@ -28,6 +28,7 @@ SYNC_SCRIPT  = os.path.join(BASE_DIR, "bookscan_sync.py")
 LOG_FILE     = os.path.join(BASE_DIR, "bookscan_sync.log")
 LOCK_FILE    = os.path.join(BASE_DIR, "sync.lock")
 SUMMARY_FILE = os.path.join(BASE_DIR, "last_run_summary.json")
+ICON_FILE    = os.path.join(BASE_DIR, "bookkeeper.ico")
 
 # Only one BookKeeper runs at a time. A second launch (the desktop shortcut while
 # the tray copy is running) asks the first to show its window, then exits.
@@ -178,6 +179,10 @@ class BookKeeperApp:
         self.root.title("BookKeeper — TEST COPY" if TEST_MODE else "BookKeeper")
         self.root.resizable(True, True)
         self.root.minsize(600, 420)
+        try:                           # BookKeeper's own icon on the window, taskbar and Alt+Tab
+            self.root.iconbitmap(default=ICON_FILE)
+        except (tk.TclError, OSError):
+            pass                       # icon missing or not supported: keep the default
         self.commands      = commands or queue.Queue()   # from the tray and second launches (other threads)
         self.summary       = None
         self._summary_mtime = None
