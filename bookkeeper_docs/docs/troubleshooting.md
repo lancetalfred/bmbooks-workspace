@@ -13,16 +13,16 @@ Quick fixes for the most common problems. Start at the top — most issues are r
 Work through these in order:
 
 **1. Does it have a title and a price in Bookscan?**
-Books without a title or without a price are held in Draft (hidden from customers). Once both are filled in, the next hourly sync will make it active automatically.
+Books without a title are not sent to the website at all. Books with a $0 price are held in Draft (hidden from customers). Once the title and price are filled in, the next hourly sync will make it active automatically.
 
-**2. Is it web-listed in Bookscan?**
-Check the book's record — the "Web" flag must be active for the book to sync.
+**2. Is it on the web list in Bookscan?**
+The book must be on the web list, with a for-web status and a for-web department, for it to sync.
 
 **3. Has the sync run recently?**
-Check `Z:\BookKeeper\bookscan_sync.log` for today's date. If the book was just added, wait for the next sync (up to 1 hour), or trigger a manual sync (see [Shop Machine Operations](./setup/shop-machine)).
+If the book was just added, wait for the next sync (up to 1 hour). If it still isn't there after that, contact Lance.
 
-**4. Is the ISBN valid?**
-A book with a blank or malformed ISBN will be skipped. It should be 13 digits starting with 978 or 979.
+**4. Does it have a valid barcode?**
+A book with a blank or invalid barcode (ISBN) will be skipped.
 
 ---
 
@@ -39,7 +39,7 @@ Signs something might be wrong:
 - A book added to Bookscan yesterday still isn't on the website
 - The BookKeeper window shows a red dot
 
-See [Shop Machine Operations](./setup/shop-machine) for step-by-step recovery steps.
+Contact Lance.
 
 ---
 
@@ -66,17 +66,10 @@ The Shopify access token is missing or expired. This is a technical fix — cont
 
 This is usually normal. The sync only processes products that have changed since the last run (delta sync). If nothing changed in Bookscan, nothing gets sent to Shopify — which is correct behaviour.
 
-To confirm the sync is running fine, check `Z:\BookKeeper\bookscan_sync.log` — look for a recent timestamp and `Sync complete` near the bottom.
+If you think it has stopped, contact Lance.
 
 ---
 
 ## Something doesn't look right and I'm not sure what
 
-Run a dry run — it reads all the Bookscan data and shows what it finds, without touching Shopify at all:
-
-```
-cd /d Z:\BookKeeper
-python bookscan_sync.py --dry-run --once
-```
-
-Check the output for unexpected numbers (e.g. 0 products found instead of ~38,000). If you're still stuck, check the log for any `[ERROR]` lines and contact Lance.
+Contact Lance. He can run a safe check (a "dry run") that reads all the Bookscan data without touching Shopify — it should find about 40,000 products.

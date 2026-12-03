@@ -13,11 +13,11 @@ BookKeeper runs on the shop computer and syncs the Bookscan database to the Shop
 
 ## Why it exists
 
-Bruce McKenzie Booksellers uses **Bookscan** as their in-store POS and product catalog (~38,000 products). The official Shopify connector from Barcode Solutions was never delivered, so BookKeeper is a custom replacement built to run directly on the shop machine — no cloud server, no external dependencies.
+Bruce McKenzie Booksellers uses **Bookscan** as their in-store POS and product catalog (about 40,000 products). The official Shopify connector from Barcode Solutions was never delivered, so BookKeeper is a custom replacement built to run directly on the shop machine — no cloud server, no external dependencies.
 
 ## Key behaviour
 
-- **Delta sync** — only changed products are pushed each hour, keeping API usage low
-- **Publish guard** — a book only goes live on the website once it has both a title and a price in Bookscan
+- **Delta sync** — only changed products are pushed each hour, keeping API usage low. See [How the sync works](./sync/how-it-works) for a picture of the whole process
+- **Publish guard** — a book only goes live on the website once it is on the web list with a for-web status and department, has a title, and has a price above $0
 - **Available to order** — out-of-stock books remain visible and purchasable
 - **DBF schema validation** — if a Bookscan update changes a field name, the sync halts before touching Shopify

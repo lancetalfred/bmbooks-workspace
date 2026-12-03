@@ -145,4 +145,4 @@ You might also see an error message that mentions "DBF schema validation failed"
 
 ## Questions?
 
-Contact Lance: lance.t.alfred@gmail.com
+Contact Lance.

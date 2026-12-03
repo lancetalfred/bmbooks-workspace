@@ -25,6 +25,7 @@ const config = {
   onBrokenLinks: 'throw',
 
   themes: [
+    '@docusaurus/theme-mermaid',
     [
       '@easyops-cn/docusaurus-search-local',
       {
@@ -43,6 +44,9 @@ const config = {
     locales: ['en'],
   },
 
+  markdown: {
+    mermaid: true,
+  },
   presets: [
     [
       'classic',
@@ -89,10 +93,9 @@ const config = {
             title: 'Docs',
             items: [
               { label: "Louisa's Guide",     to: '/louisa-guide' },
+              { label: 'How the sync works', to: '/sync/how-it-works' },
               { label: 'What syncs',         to: '/sync/outbound' },
               { label: 'Troubleshooting',    to: '/troubleshooting' },
-              { label: 'Go-Live Day',        to: '/go-live-checklist' },
-              { label: 'Changelog',          to: '/changelog' },
             ],
           },
           {
