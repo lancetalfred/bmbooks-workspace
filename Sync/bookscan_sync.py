@@ -432,14 +432,16 @@ def resolve_image(isbn):
 # ─────────────────────────────────────────────────────────────────────────────
 
 def load_state():
-    """Load sync state from disk. Returns dict with 'hashes', 'fields', 'last_run', and 'bookscan_tags'."""
+    """Load sync state from disk. Returns dict with 'hashes', 'fields', 'last_run',
+    'bookscan_tags' and 'desc_hashes'."""
     if os.path.exists(STATE_FILE):
         with open(STATE_FILE, "r") as f:
             data = json.load(f)
         data.setdefault("fields", {})
         data.setdefault("bookscan_tags", {})
+        data.setdefault("desc_hashes", {})
         return data
-    return {"last_run": None, "hashes": {}, "fields": {}, "bookscan_tags": {}}
+    return {"last_run": None, "hashes": {}, "fields": {}, "bookscan_tags": {}, "desc_hashes": {}}
 
 
 def _write_json_atomic(path, data, **dump_kwargs):
@@ -464,6 +466,18 @@ def _write_json_atomic(path, data, **dump_kwargs):
 
 def save_state(state):
     _write_json_atomic(STATE_FILE, state, indent=2)   # ensure_ascii default: file stays plain ASCII
+
+
+def build_state(hashes, fields, bookscan_tags, desc_hashes, hide_paused):
+    """The sync state dict, built in one place so no save point drops a key."""
+    return {
+        "last_run":      datetime.now().isoformat(),
+        "hashes":        hashes,
+        "fields":        fields,
+        "bookscan_tags": bookscan_tags,
+        "desc_hashes":   desc_hashes,
+        "hide_paused":   hide_paused,
+    }
 
 
 def _field_snapshot(p):
@@ -546,6 +560,57 @@ def product_hash(p):
         ",".join(p.get("tags", [])),
     ])
     return hashlib.md5(key.encode()).hexdigest()
+
+
+# The description (blurb) is hashed separately from product_hash(). Adding it to
+# product_hash() would change every book's hash at once and turn the next run
+# into a ~40,700-book full update (issue #45). Kept apart, a book with no stored
+# description hash is only recorded ("seeded"), and from then on a changed blurb
+# sends the book through the normal update path, which always sends body_html.
+
+def description_hash(p):
+    """Hash of the description text sent to Shopify as body_html."""
+    return hashlib.md5(p.get("body_html", "").encode()).hexdigest()
+
+
+def check_descriptions(products, prev_hashes, prev_desc_hashes):
+    """
+    Compare each already-synced book's description with the last one recorded.
+
+    Returns (changed, seeded):
+    - changed: set of ISBNs whose description differs from the recorded one.
+    - seeded:  {isbn: desc_hash} for synced books with nothing recorded yet. These
+      are recorded without counting as changed, so the first run after this
+      feature ships doesn't re-send every book.
+    Books not in prev_hashes are new; the create path records their hash.
+    """
+    changed, seeded = set(), {}
+    for p in products:
+        isbn = p["isbn"]
+        if isbn not in prev_hashes:
+            continue
+        dh = description_hash(p)
+        prev = prev_desc_hashes.get(isbn)
+        if prev is None:
+            seeded[isbn] = dh
+        elif prev != dh:
+            changed.add(isbn)
+    return changed, seeded
+
+
+def needs_sync(p, prev_hashes, desc_changed):
+    """True if the book is new, a hashed field changed, or its description changed."""
+    return prev_hashes.get(p["isbn"]) != product_hash(p) or p["isbn"] in desc_changed
+
+
+def update_detail(prev_snapshot, snapshot, description_changed):
+    """BookKeeper's 'what changed' text for an updated book."""
+    diff = _format_diff(prev_snapshot, snapshot)
+    if not description_changed:
+        return diff
+    if diff == "no field changes detected":
+        return "Description updated"
+    return f"{diff} | Description updated"
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -996,10 +1061,11 @@ def hide_dropped_book(shopify, isbn):
     return ("hidden" if active else "left"), matches[0][2]
 
 
-def process_dropped(shopify, dropped, new_hashes, new_fields):
+def process_dropped(shopify, dropped, new_hashes, new_fields, new_desc_hashes=None):
     """
     Hide each dropped book, then forget its hash so it is handled only once.
 
+    - all actions: the description hash goes with the hash.
     - hidden / absent: hash and field snapshot removed. If the book comes back in
       Bookscan it is treated like a new book: Active if priced, Draft if $0.
     - left: only the hash is removed. Its field snapshot stays, so if it comes back
@@ -1023,6 +1089,8 @@ def process_dropped(shopify, dropped, new_hashes, new_fields):
         if title == UNKNOWN_TITLE and shopify_title:
             title = shopify_title          # older sync state has no title; Shopify does
         new_hashes.pop(isbn, None)
+        if new_desc_hashes is not None:
+            new_desc_hashes.pop(isbn, None)
         if action != "left":
             new_fields.pop(isbn, None)
         if action == "hidden":
@@ -1238,6 +1306,7 @@ def _run_sync_inner():
     prev_hashes       = state.get("hashes", {})
     prev_fields       = state.get("fields", {})
     prev_bookscan_tags = state.get("bookscan_tags", {})
+    prev_desc_hashes  = state.get("desc_hashes", {})
 
     # Books handled before that have dropped out in Bookscan (worked out before any --isbn filter)
     known        = set(prev_hashes)
@@ -1256,16 +1325,16 @@ def _run_sync_inner():
             return
         log.info(f"ISBN filter: {ISBN_FILTER} — {len(products)} product")
 
-    # Delta filter: skip products whose key fields haven't changed since last run
+    # Description check (separate from product_hash, see check_descriptions)
+    desc_changed, desc_seeded = check_descriptions(products, prev_hashes, prev_desc_hashes)
+    if desc_changed or desc_seeded:
+        log.info(f"Descriptions: {len(desc_changed):,} changed, "
+                 f"{len(desc_seeded):,} recorded for the first time (not re-sent)")
+
+    # Delta filter: skip products whose key fields and description haven't changed since last run
     if not FULL_SYNC and prev_hashes:
-        to_process = []
-        skipped = 0
-        for p in products:
-            h = product_hash(p)
-            if prev_hashes.get(p["isbn"]) != h:
-                to_process.append(p)
-            else:
-                skipped += 1
+        to_process = [p for p in products if needs_sync(p, prev_hashes, desc_changed)]
+        skipped = len(products) - len(to_process)
         log.info(f"Delta: {len(to_process):,} changed, {skipped:,} unchanged — skipping unchanged")
     else:
         to_process = products
@@ -1296,8 +1365,11 @@ def _run_sync_inner():
             log.info(f"  Thickness: {p.get('dim_thickness') or '—'}")
             log.info(f"  Tags:      {', '.join(p['tags'])}")
             log.info(f"  Hash:      {product_hash(p)}")
+            desc_status = ("CHANGED" if p["isbn"] in desc_changed
+                           else "first record" if p["isbn"] in desc_seeded else "unchanged")
+            log.info(f"  Description: {desc_status}")
             prev_hash = prev_hashes.get(p['isbn'])
-            if prev_hash == product_hash(p):
+            if not needs_sync(p, prev_hashes, desc_changed):
                 log.info("  Status:    UNCHANGED (would be skipped in delta sync)")
             else:
                 log.info(f"  Status:    CHANGED — would {'create' if not prev_hash else 'update'}")
@@ -1307,6 +1379,8 @@ def _run_sync_inner():
                 log.info(f"  [{p['isbn']}] {p['title']} — ${p['price']:.2f} — stock: {p['stock']}")
             if len(to_process) > 20:
                 log.info(f"  ... and {len(to_process) - 20} more")
+        log.info(f"DRY RUN — descriptions: {len(desc_changed):,} changed (would update), "
+                 f"{len(desc_seeded):,} would be recorded for the first time (no update)")
         if dropped and not ISBN_FILTER:
             log.info(f"DRY RUN — {len(dropped):,} dropped book(s) would be set to Draft if Active in Shopify")
             write_hide_preview(dropped)
@@ -1329,6 +1403,7 @@ def _run_sync_inner():
     new_hashes        = dict(prev_hashes)       # carry forward unchanged hashes
     new_fields        = dict(prev_fields)        # carry forward unchanged field snapshots
     new_bookscan_tags = dict(prev_bookscan_tags) # carry forward unchanged bookscan tag records
+    new_desc_hashes   = {**prev_desc_hashes, **desc_seeded}   # carry forward + first-time records
 
     # Hide books that dropped out (before the main loop, so a returning book is
     # handled by the normal create/update path on a later run).
@@ -1345,13 +1420,13 @@ def _run_sync_inner():
             if hide_paused != state.get("hide_paused", 0):   # notify once per new count, not every hour
                 _notify("BookKeeper ⚠", f"Hiding paused: {hide_paused} books dropped out at once")
         else:
-            hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
+            hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields, new_desc_hashes)
             warning_list.extend(hidden_list)          # BookKeeper shows these under Hidden, not Warnings
             error_list.extend(hide_errors)
             errors += len(hide_errors)
             # Save now, so a crash later in the run doesn't make the next run
             # mistake these for books Louisa drafted herself.
-            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
+            save_state(build_state(new_hashes, new_fields, new_bookscan_tags, new_desc_hashes, hide_paused))
 
     for i, p in enumerate(to_process, 1):
         isbn = p["isbn"]
@@ -1360,7 +1435,7 @@ def _run_sync_inner():
         if i % 100 == 0:
             log.info(f"  Progress: {i}/{len(to_process)} — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
             heartbeat()
-            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
+            save_state(build_state(new_hashes, new_fields, new_bookscan_tags, new_desc_hashes, hide_paused))
 
         try:
             existing = shopify.find_by_sku(isbn)
@@ -1392,7 +1467,7 @@ def _run_sync_inner():
                 if isbn not in prev_fields and force_status == "active":
                     diff = "Back on the website — all details refreshed from Bookscan"
                 else:
-                    diff = _format_diff(prev_fields.get(isbn, {}), _field_snapshot(p))
+                    diff = update_detail(prev_fields.get(isbn, {}), _field_snapshot(p), isbn in desc_changed)
                 log.info(f"DETAIL_U [{isbn}] {diff}")
                 updated_list.append([isbn, p["title"], diff])
                 # Update inventory separately on existing products
@@ -1421,6 +1496,7 @@ def _run_sync_inner():
             # Record hash and field snapshot so next run can detect changes and diff them
             new_hashes[isbn] = product_hash(p)
             new_fields[isbn] = _field_snapshot(p)
+            new_desc_hashes[isbn] = description_hash(p)
 
         except Exception as e:
             log.error(f"Error    [{isbn}] {p['title']} — {e}")
@@ -1428,13 +1504,7 @@ def _run_sync_inner():
             error_list.append([isbn, p["title"], str(e)])
 
     # Persist state
-    save_state({
-        "last_run":      datetime.now().isoformat(),
-        "hashes":        new_hashes,
-        "fields":        new_fields,
-        "bookscan_tags": new_bookscan_tags,
-        "hide_paused":   hide_paused,
-    })
+    save_state(build_state(new_hashes, new_fields, new_bookscan_tags, new_desc_hashes, hide_paused))
 
     log.info("=" * 60)
     log.info(f"Sync complete — Created: {created}  Updated: {updated}  Hidden: {len(hidden_list)}  Warnings: {warnings}  Errors: {errors}")
