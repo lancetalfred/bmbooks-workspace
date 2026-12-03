@@ -23,7 +23,7 @@ Steps for the actual cutover day. Pre-launch technical work is complete — this
 ## Immediately after going live
 
 - [ ] Submit sitemap to Google Search Console: `https://bmbooks.co.nz/sitemap.xml`
-- [ ] Submit sitemap to Bing Webmaster Tools (bmbooksellers@gmail.com)
+- [ ] Submit sitemap to Bing Webmaster Tools
 - [ ] Test any product URL with Rich Results Test (search.google.com/test/rich-results)
 - [ ] Place a test order to confirm checkout works end to end
 - [ ] Confirm BookKeeper sync is running and a new product appears within 1 hour

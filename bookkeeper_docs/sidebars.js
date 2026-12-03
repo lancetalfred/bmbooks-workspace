@@ -16,14 +16,6 @@ const sidebars = {
     'troubleshooting',
     'glossary',
     'go-live-checklist',
-    {
-      type: 'category',
-      label: 'Operations (Lance)',
-      items: [
-        'setup/shop-machine',
-      ],
-    },
-    'changelog',
   ],
 };
 

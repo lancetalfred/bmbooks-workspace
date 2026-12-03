@@ -92,7 +92,6 @@ const config = {
               { label: 'What syncs',         to: '/sync/outbound' },
               { label: 'Troubleshooting',    to: '/troubleshooting' },
               { label: 'Go-Live Day',        to: '/go-live-checklist' },
-              { label: 'Changelog',          to: '/changelog' },
             ],
           },
           {

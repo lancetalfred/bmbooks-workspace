@@ -12,22 +12,22 @@ Plain-English explanations of terms used throughout these docs.
 The point-of-sale and inventory system used in the BMBooks shop. It handles in-store sales, stock levels, product details, ordering from suppliers, and reporting to NielsenBookScan. It stores all its data in files on the shop computer.
 
 **BookKeeper for Shopify**
-The custom integration built for BMBooks that automatically keeps the Shopify website in sync with Bookscan. Runs on the shop machine in the background every 2 hours.
+The custom integration built for BMBooks that automatically keeps the Shopify website in sync with Bookscan. Runs on the shop machine in the background every hour.
 
 **CSTATUS**
-A field in Bookscan's MASTER.DBF that records the availability status of a book. Common values: `ATT` (active), `OP` (out of print), `RP` (reprinting), `RMC` (under consideration for reprint), `NYPA` (not yet published). BookKeeper uses this to decide whether a book should sync to Shopify — OP, RP, and RMC are excluded.
+A field in Bookscan's MASTER.DBF that records the availability status of a book. The active code is `ACT`. BookKeeper uses this to decide whether a book should sync to Shopify — books with a not-for-web status are excluded, using a list of not-for-web codes such as `OP` (Out of Print) and `AD` (Not To Web).
 
 **DBF / DBF file**
 The file format Bookscan uses to store its data — an old but reliable database format. BookKeeper reads these files directly. The main ones are MASTER.DBF (products), PUBLISHER.DBF (publisher details), and WEBLIST.DBF (which products are listed on the website).
 
 **Delta sync**
-A smart sync that only sends data that has actually changed since the last run. Instead of re-sending all 38,000 books every 2 hours, BookKeeper compares each book's current details against what it sent last time — and only pushes the differences. Much faster and kinder to the Shopify API.
+A smart sync that only sends data that has actually changed since the last run. Instead of re-sending all of the roughly 40,000 books every hour, BookKeeper compares each book's current details against what it sent last time — and only pushes the differences. Much faster and kinder to the Shopify API.
 
 **Dev store**
-A free test version of the Shopify store (bmbooks-dev.myshopify.com) used for development and UAT. Changes here don't affect the real website. Think of it as a practice version.
+A free test copy of the Shopify store used for development and testing. Changes there don't affect the real website.
 
 **Draft**
-A product status in Shopify meaning the product exists but is invisible to customers on the website. BookKeeper creates all products as Draft so they can be reviewed before going live. Setting a product to Active makes it visible.
+A product status in Shopify meaning the product exists but is invisible to customers on the website. When BookKeeper creates a book that has a price, it goes live straight away as Active. A book with a $0 price is created as Draft (hidden) and goes live automatically once it has a price. Setting a product to Active makes it visible.
 
 **DHL Express**
 The international courier service BMBooks uses for overseas orders. Shopify automatically calculates the correct shipping cost at checkout based on the book's weight and the customer's address.
@@ -63,10 +63,10 @@ Stock Keeping Unit — a unique code used to identify a specific product. In Boo
 A file BookKeeper creates and maintains on the shop machine. It records the last-known state of every synced product so the delta sync knows what has changed. If this file is deleted, the next run will re-sync everything from scratch.
 
 **Task Scheduler**
-A built-in Windows tool that runs programs automatically on a schedule. BookKeeper uses it to trigger the sync every 2 hours without anyone having to do anything manually.
+A built-in Windows tool that runs programs automatically on a schedule. BookKeeper uses it to trigger the sync every hour without anyone having to do anything manually.
 
 **UAT (User Acceptance Testing)**
-A structured process of running through test cases to verify that BookKeeper works correctly before going live with real data. Covered in the UAT section of this site.
+A structured process of running through test cases to verify that BookKeeper works correctly before going live with real data.
 
 **Vendor**
 What Shopify calls the publisher of a product. BookKeeper maps the publisher name from Bookscan's PUBLISHER.DBF to this field.
