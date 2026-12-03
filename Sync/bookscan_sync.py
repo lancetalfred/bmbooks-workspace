@@ -394,7 +394,7 @@ class ShopifyAPI:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def resolve_image(isbn):
-    """
+    r"""
     Return (image_dict, source_label) for this ISBN, or (None, None).
 
     Resolution order:
