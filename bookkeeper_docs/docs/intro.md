@@ -17,7 +17,7 @@ Bruce McKenzie Booksellers uses **Bookscan** as their in-store POS and product c
 
 ## Key behaviour
 
-- **Delta sync** — only changed products are pushed each hour, keeping API usage low
+- **Delta sync** — only changed products are pushed each hour, keeping API usage low. See [How the sync works](./sync/how-it-works) for a picture of the whole process
 - **Publish guard** — a book only goes live on the website once it is on the web list with a for-web status and department, has a title, and has a price above $0
 - **Available to order** — out-of-stock books remain visible and purchasable
 - **DBF schema validation** — if a Bookscan update changes a field name, the sync halts before touching Shopify

@@ -28,10 +28,10 @@ const cards = [
     to: '/troubleshooting',
   },
   {
-    icon: '🚀',
-    title: 'Go-Live Day',
-    description: 'Steps for the day the site goes live.',
-    to: '/go-live-checklist',
+    icon: '🔄',
+    title: 'How the sync works',
+    description: 'A picture of what happens every hour, and why a book is live or hidden.',
+    to: '/sync/how-it-works',
   },
 ];
 

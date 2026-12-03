@@ -9,13 +9,13 @@ const sidebars = {
       type: 'category',
       label: 'Sync',
       items: [
+        'sync/how-it-works',
         'sync/outbound',
         'sync/order-fulfillment',
       ],
     },
     'troubleshooting',
     'glossary',
-    'go-live-checklist',
   ],
 };
 
