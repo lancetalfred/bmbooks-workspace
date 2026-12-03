@@ -201,11 +201,21 @@ def _notify(title, message):
 # LOGGING
 # ─────────────────────────────────────────────────────────────────────────────
 
+# Windows defaults to the cp1252 code page, which can't write "→" (stock
+# changes) and garbles "—", so BookKeeper misread the log. Write the log as
+# UTF-8 (bookkeeper_gui.py reads it as UTF-8), and never let the console
+# (or no console, under Task Scheduler) raise on a character it can't show.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
+
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
-        logging.FileHandler(LOG_FILE),
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
         logging.StreamHandler()
     ]
 )
