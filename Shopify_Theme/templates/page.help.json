@@ -1,0 +1,25 @@
+/*
+ * ------------------------------------------------------------
+ * IMPORTANT: The contents of this file are auto-generated.
+ *
+ * This file may be updated by the Shopify admin theme editor
+ * or related systems. Please exercise caution as any changes
+ * made to this file may be overwritten.
+ * ------------------------------------------------------------
+ */{
+  "sections": {
+    "main": {
+      "type": "info-page",
+      "settings": {
+        "fallback_title": "Help",
+        "content": "<p>Quick answers about ordering, delivery, collecting and returns. Can't see your question? Call 06 356 9922 or email books@bmbooks.co.nz.</p><h2>Delivery</h2><h3>How much is delivery?</h3><p>$7.99 for anywhere in New Zealand. <strong>[Louisa to confirm: free delivery over a set amount? rural surcharge?]</strong></p><h3>How long does delivery take?</h3><p>Books in stock are sent <strong>[Louisa to confirm: dispatch days, e.g. within 1 working day]</strong> and usually arrive in 2–5 working days.</p><h3>Do you post overseas?</h3><p><strong>[Louisa to confirm: yes/no; if yes, how it is quoted]</strong></p><h3>How do I track my order?</h3><p>We email you a tracking link when your parcel is sent.</p><h2>Collecting from the shop</h2><h3>Can I collect my order?</h3><p>Yes. Choose Pick up at checkout and collect from Bruce McKenzie Booksellers, 37 George Street, Palmerston North. There's no charge.</p><h3>When will it be ready?</h3><p>We email you when it's ready, usually <strong>[Louisa to confirm: e.g. same day for books in stock]</strong>. We'll hold it for <strong>[Louisa to confirm: e.g. 14 days]</strong>.</p><h3>When is the shop open?</h3><p>Open 7 days: Monday to Friday 9am–5pm, Saturday and Sunday 9am–4pm.</p><h2>Books we don't have in stock</h2><h3>The website says Available – we can order this for you. What happens?</h3><p>You order and pay as normal. We order the book in and email or phone you with the expected date. If you'd rather not wait, tell us and we'll refund you in full.</p><h3>Can you get a book that isn't on your website?</h3><p>Usually, yes. If it's in print, we can order it. Send us a <a href=\"/pages/special-orders\">special order request</a> and we'll email you a price and expected date.</p><h2>Returns</h2><h3>My book arrived damaged or faulty</h3><p>Let us know within a reasonable time and we'll replace it or refund you, including the delivery cost. Your rights under the Consumer Guarantees Act always apply.</p><h3>Can I return a book I've changed my mind about?</h3><p><strong>[Louisa to confirm: e.g. yes, within 14 days, in new condition, for an exchange or store credit; Christmas extension?]</strong> Special orders can't be returned for a change of mind.</p><h2>Gifts</h2><h3>Do you sell gift vouchers?</h3><p><strong>[Louisa to confirm: Shopify gift cards online? Booksellers Tokens? expiry]</strong></p><h3>Do you gift wrap?</h3><p><strong>[Louisa to confirm: yes/no, price]</strong></p><h2>Ordering and payment</h2><h3>How can I pay?</h3><p><strong>[Louisa to confirm: payment methods shown at checkout]</strong></p><h3>Do I need an account?</h3><p>No. You can check out as a guest.</p><h3>Can I change or cancel my order?</h3><p><strong>[Louisa to confirm: cancellation rule]</strong></p><h2>Contact us</h2><p>Bruce McKenzie Booksellers, 37 George Street, Palmerston North. Phone 06 356 9922. Email books@bmbooks.co.nz. An independent bookshop since 1996.</p>",
+        "color_scheme": "scheme-1"
+      },
+      "blocks": {},
+      "block_order": []
+    }
+  },
+  "order": [
+    "main"
+  ]
+}
