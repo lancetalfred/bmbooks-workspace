@@ -31,6 +31,9 @@ from datetime import datetime
 from pathlib import Path
 from dbfread import DBF
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from author_names import format_author  # noqa: E402
+
 
 # ─────────────────────────────────────────────────────────────────────────────
 # CONFIGURATION
@@ -668,26 +671,8 @@ def _format_dimension(value, unit):
 
 
 def _format_author(raw):
-    """
-    Bookscan stores authors as "LASTNAME FIRSTNAME" (all caps, single space).
-    Convert to "Firstname Lastname" for display.
-    Single-word names (e.g. "ANONYMOUS") are returned as-is after title-casing.
-    Names with commas (e.g. "WELLS, MARTHA") are handled as an alternative delimiter.
-    """
-    if not raw:
-        return ""
-    # Handle comma-separated "LAST, FIRST" format if present
-    if "," in raw:
-        parts = [p.strip().title() for p in raw.split(",", 1)]
-        return f"{parts[1]} {parts[0]}".strip() if len(parts) == 2 else raw.title()
-    # Default: space-separated "LAST FIRST" — split on last space to handle "DE VRIES JAN"
-    parts = raw.split()
-    if len(parts) == 1:
-        return parts[0].title()
-    # Last token is first name; everything before is the last name
-    first = parts[-1].title()
-    last  = " ".join(p.title() for p in parts[:-1])
-    return f"{first} {last}"
+    """Bookscan "SURNAME GIVEN..." -> display name. See author_names.py (4 Dec fix)."""
+    return format_author(raw)
 
 
 def read_products(reasons_out=None, watch=None):
