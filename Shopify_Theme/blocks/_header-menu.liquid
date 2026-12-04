@@ -685,6 +685,54 @@
     /* preserves the inherited grid layout when this submenu wrapper is used */
     display: contents;
   }
+
+  /* BMBooks (4 Dec): make the top-level menu read as menu items, not one long
+     sentence, and signal that each has a dropdown. Desktop only; the phone
+     drawer is unchanged.
+     a) a small chevron after items with a dropdown, flipping when open;
+     b) an underline under the item that's hovered or open;
+     c) a little more space between items. */
+  @media screen and (min-width: 750px) {
+    .menu-list__list-item:not([slot='overflow']) .menu-list__link-title {
+      position: relative;
+      padding-inline: calc(var(--gap-xl) * 0.75); /* c: was gap-xl / 2 */
+    }
+
+    /* a: chevron */
+    .menu-list__list-item:not([slot='overflow']) .menu-list__link[aria-haspopup='true'] .menu-list__link-title::after {
+      content: '';
+      display: inline-block;
+      width: 0.38em;
+      height: 0.38em;
+      margin-inline-start: 0.5em;
+      border-right: 1.5px solid currentColor;
+      border-bottom: 1.5px solid currentColor;
+      transform: translateY(-0.25em) rotate(45deg);
+      opacity: 0.75;
+      transition: transform 0.2s ease;
+    }
+    .menu-list__list-item:not([slot='overflow']) .menu-list__link[aria-expanded='true'] .menu-list__link-title::after {
+      transform: translateY(0.05em) rotate(-135deg);
+    }
+
+    /* b: underline */
+    .menu-list__list-item:not([slot='overflow']) .menu-list__link-title::before {
+      content: '';
+      position: absolute;
+      left: calc(var(--gap-xl) * 0.75);
+      right: calc(var(--gap-xl) * 0.75);
+      bottom: -0.35em;
+      height: 2px;
+      background: currentColor;
+      transform: scaleX(0);
+      transform-origin: left;
+      transition: transform 0.2s ease;
+    }
+    .menu-list__list-item:not([slot='overflow']):hover .menu-list__link-title::before,
+    .menu-list__list-item:not([slot='overflow']) .menu-list__link[aria-expanded='true'] .menu-list__link-title::before {
+      transform: scaleX(1);
+    }
+  }
 {% endstylesheet %}
 
 {% schema %}
