@@ -18,10 +18,18 @@ Usage (from the workspace root, token in the environment — see README.md):
   python3 -u Tools/barcode_backfill/backfill_barcodes.py            # dry run
   python3 -u Tools/barcode_backfill/backfill_barcodes.py --apply    # write barcodes
 
-API notes:
-  - Admin GraphQL API_VERSION below (the sync itself still uses REST 2024-01).
-  - ProductVariant.barcode / ProductVariantsBulkInput.barcode are deprecated in the newest
-    versions in favour of a `barcodes` list, but still work on the pinned version.
+API notes (checked against shopify.dev, Dec 2026 — see PR #61 for sources):
+  - API_VERSION is pinned to 2026-10, the latest stable version (accessible until Oct 2027).
+    2025-10 stopped being accessible on 16 Oct 2026; Shopify silently "falls forward" to the
+    oldest accessible version, so Admin warns if the X-Shopify-API-Version header differs.
+  - 2026-10 added ProductVariant.barcodes (up to 20 typed barcodes) and deprecated the single
+    `barcode` field. `barcode` still works, with no removal date yet (at least one API version
+    of notice promised): reading it returns the first entry of `barcodes`, and writing it via
+    ProductVariantsBulkInput.barcode replaces only that first entry, leaving any others alone.
+    That is exactly what we want here, so this script deliberately keeps `barcode`; `barcodes`
+    would replace the whole set. Never send both in one variant input (Shopify rejects it).
+  - The Dev Dashboard app must have BOTH "Bulk queries" and "Bulk mutations" enabled
+    (Settings > Access requests); access lapses after 31 days without a bulk operation.
   - Bulk status is polled via node(id:), which works across versions
     (currentBulkOperation is deprecated from 2026-01).
 """
@@ -43,7 +51,7 @@ sys.path.insert(0, os.path.join(_ROOT, "Sync"))
 
 from isbn import to_ean13  # noqa: E402
 
-API_VERSION = "2025-10"
+API_VERSION = "2026-10"
 HTTP_TIMEOUT = 60
 POLL_SECONDS = 10
 OUT_DIR = os.path.join(_HERE, "out")
@@ -105,10 +113,20 @@ class Admin:
         resp = requests.post(self.url, headers=self.headers, json={"query": query, "variables": variables or {}},
                              timeout=HTTP_TIMEOUT)
         resp.raise_for_status()
+        self._check_version(resp.headers.get("X-Shopify-API-Version"))
         body = resp.json()
         if body.get("errors"):
             raise RuntimeError(f"GraphQL error: {body['errors']}")
         return body["data"]
+
+    _version_warned = False
+
+    def _check_version(self, served):
+        """Warn once if Shopify served a different version than API_VERSION (fall-forward)."""
+        if served and served != API_VERSION and not self._version_warned:
+            self._version_warned = True
+            print(f"WARNING: asked for API {API_VERSION} but Shopify served {served} "
+                  f"(version no longer accessible). Update API_VERSION.", flush=True)
 
     def wait_for(self, op_id):
         """Poll a bulk operation until it finishes. Returns the final BulkOperation fields."""

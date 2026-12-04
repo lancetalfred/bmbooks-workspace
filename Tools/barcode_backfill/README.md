@@ -8,6 +8,10 @@ One-off job that sets each Shopify variant's **barcode** to the EAN-13 derived f
 
 **When:** only after the current long sync run finishes and the updated sync (with `Sync/isbn.py`) is deployed to the shop machine.
 
+**Before the first run:** in the Shopify Dev Dashboard, open the sync app > Settings > Access requests and enable **Bulk queries** and **Bulk mutations** (two separate toggles, granted instantly). Without them the export or the update is refused with an access-denied error. Access lapses after 31 days without a bulk operation, so re-check if the dry run and the apply are far apart.
+
+**API version:** Admin GraphQL `2026-10`. That version deprecates the single variant `barcode` in favour of a `barcodes` list, but `barcode` still works and only changes the variant's first barcode, which is what this job needs. If Shopify serves a different version than the one pinned, the script prints a warning.
+
 ## Run it (Mac, from the workspace root)
 
 The token comes from `SHOPIFY_ACCESS_TOKEN` in the environment, or the workspace `.env` if not set. It is never printed.
