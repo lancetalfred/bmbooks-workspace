@@ -4,12 +4,13 @@
   two can never drift apart.
 
   Trail: Home › [department] › [subcategory] › product title, following the main menu.
-  - Departments are walked in main-menu order, which is the agreed priority order:
+  - Most specific wins: any subcategory (child menu link) the product is in beats a bare
+    department match, e.g. an NZ novel in Fiction + NZ Fiction gets
+    Home › New Zealand › NZ Fiction, not Home › Fiction.
+  - Among equally specific matches, main-menu order decides (the agreed priority order:
     Fiction, Non-Fiction, Children's, The Arts, New Zealand, Manawatū, Gifts & Stationery,
-    Games & Puzzles. The first department the product belongs to wins.
-  - Within a department, a subcategory the product is in beats the department itself
-    (Home › Children's › Picture Books). If the product is only in the department
-    collection, the trail is Home › Children's.
+    Games & Puzzles), so genre departments still win ties.
+  - If the product is only in department collections, the trail is e.g. Home › Children's.
   - Only collection links count, so New Releases / Bestsellers / sale-type menu items are
     never picked unless they are collections; a deny list guards against that too.
   - "View all ..." submenu links point at the department itself and are skipped.
@@ -28,7 +29,9 @@
 {%- assign bmb_handles = product.collections | map: 'handle' | join: '|' | prepend: '|' | append: '|' -%}
 {%- assign bmb_dept = nil -%}
 {%- assign bmb_sub = nil -%}
+{%- assign bmb_dept_only = nil -%}
 
+{%- comment -%} One pass: the first subcategory match ends the loop; otherwise remember the first department match. {%- endcomment -%}
 {%- for dept in linklists['main-menu'].links -%}
   {%- if dept.type != 'collection_link' -%}{%- continue -%}{%- endif -%}
   {%- assign dept_key = '|' | append: dept.object.handle | append: '|' -%}
@@ -43,11 +46,15 @@
     {%- endif -%}
   {%- endfor -%}
 
-  {%- if bmb_sub or bmb_handles contains dept_key -%}
+  {%- if bmb_sub -%}
     {%- assign bmb_dept = dept -%}
     {%- break -%}
   {%- endif -%}
+  {%- if bmb_dept_only == nil and bmb_handles contains dept_key -%}
+    {%- assign bmb_dept_only = dept -%}
+  {%- endif -%}
 {%- endfor -%}
+{%- if bmb_dept == nil -%}{%- assign bmb_dept = bmb_dept_only -%}{%- endif -%}
 
 {%- if mode == 'jsonld' -%}
   {%- assign bmb_pos = 1 -%}
