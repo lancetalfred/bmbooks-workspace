@@ -8,6 +8,14 @@ const sidebars = {
     'bookkeeper-window',
     {
       type: 'category',
+      label: 'Website orders',
+      items: [
+        'website-orders/special-order-request',
+        'website-orders/out-of-stock-orders',
+      ],
+    },
+    {
+      type: 'category',
       label: 'Sync',
       items: [
         'sync/how-it-works',

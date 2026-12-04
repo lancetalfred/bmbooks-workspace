@@ -49,7 +49,22 @@ If lots of books drop off the website list at once (more than 50), BookKeeper tu
 
 ## What customers see for out-of-stock books
 
-If a book has no copies on the shelf, it doesn't disappear from the website. Instead, it shows as **"Available to order"** — customers can still buy it, and you'll order it in when the order comes through.
+If a book has no copies on the shelf, it doesn't disappear from the website. Instead, it shows as **Available** with "We can order this for you – ETA to be advised". Customers can still buy it, and you'll order it in when the order comes through. See [Website orders for books we don't have in stock](./website-orders/out-of-stock-orders.md).
+
+---
+
+## Author names on the website
+
+Bookscan stores author names surname first, for example `LEWIS C S`. BookKeeper turns them into the usual display form:
+
+| Name has | On the website |
+|---|---|
+| Initials | Written like C.S. Lewis |
+| Middle names | Kept |
+| Two or more authors | Joined with "&" |
+| Brands, such as Lonely Planet | Kept as they are |
+
+If an author name looks wrong on the website, tell Lance. There's a list of exceptions he can add it to.
 
 ---
 
@@ -106,21 +121,6 @@ Click **Created**, **Updated**, **Hidden**, **Warnings** or **Errors** to see wh
 Closing the window doesn't stop BookKeeper. It keeps going next to the clock.
 
 See [Using the BookKeeper window](./bookkeeper-window.md) for what each colour and count means, and the pop-ups you'll see.
-
----|---|
-| 🟢 **Running** | A sync is in progress — leave it to finish |
-| ⚫ **Idle** | No sync running — everything is up to date |
-| 🟡 **Warning** | Sync ran but skipped some books — contact Lance if this persists |
-| 🔴 **Idle** (red dot) | Last sync failed — contact Lance |
-| **Last sync:** date/time | When the most recent sync ran |
-| **Mode: Delta sync** | Only changed products were processed (normal) |
-| **Created: 9** | New books added to the website this sync |
-| **Updated: 28** | Existing books updated (price, stock, etc.) |
-| **Errors: 0** | Problems during sync — click to see which books |
-
-You can click **Created**, **Updated**, or **Errors** to see a list of exactly which books were affected.
-
-Close the window when you're done — BookKeeper continues running in the background automatically.
 
 ---
 
