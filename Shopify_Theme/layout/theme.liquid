@@ -141,19 +141,8 @@
     }
     </script>
     {%- endif -%}
-    {%- comment -%} Mirrors the visible .bmb-breadcrumb block in templates/product.json {%- endcomment -%}
-    {%- assign _col = product.collections.first -%}
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@type": "BreadcrumbList",
-      "itemListElement": [
-        { "@type": "ListItem", "position": 1, "name": "Home", "item": {{ shop.url | append: '/' | json }} },
-        {% if _col %}{ "@type": "ListItem", "position": 2, "name": {{ _col.title | json }}, "item": {{ _col.url | prepend: shop.url | json }} },{% endif %}
-        { "@type": "ListItem", "position": {% if _col %}3{% else %}2{% endif %}, "name": {{ product.title | json }} }
-      ]
-    }
-    </script>
+    {%- comment -%} Same snippet renders the visible .bmb-breadcrumb block in templates/product.json, so the two can't drift {%- endcomment -%}
+    {% render 'bmb-breadcrumb-trail', product: product, mode: 'jsonld' %}
     {% endif %}
   </head>
 
