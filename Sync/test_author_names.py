@@ -47,6 +47,11 @@ CASES = {
     "WELLS, MARTHA": "Martha Wells",
     "GARCIA MARQUEZ GABRIEL": "Gabriel García Márquez",
     "FINEL HONIGMAN ANA": "Ana Finel Honigman",
+    "SANCHEZ VEGARA MARIA ISABEL": "Maria Isabel Sánchez Vegara",
+    "MCCALL SMITH ALEXANDER": "Alexander McCall Smith",
+    "UNEMPLOYED PHILOSOPHERS GUILD": "Unemployed Philosophers Guild",
+    "POETRY NEW ZEALAND": "Poetry New Zealand",
+    "START RIGHT WORKBOOK": "Start Right Workbook",
 }
 
 

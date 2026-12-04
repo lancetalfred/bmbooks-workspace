@@ -25,7 +25,8 @@ CORPORATE_WORDS = {"PLANET", "EDITORS", "EDITOR", "WEEKLY", "PUBLISHING", "PUBLI
                    "GROUP", "FOUNDATION", "LIBRARY", "GUIDES", "TRAVEL", "INC", "&", "AND",
                    "OF", "THE", "V&A", "ANONYMOUS", "VARIOUS", "HUB", "WRITERS", "OBSERVATORY",
                    "IN", "GALLERY", "CLUB", "SCHOOL", "COLLEGE", "CENTRE", "CENTER", "NETWORK",
-                   "MINISTRY", "AUTHORS", "POETS", "ARTISTS", "WOMEN'S", "CHILDREN'S"}
+                   "MINISTRY", "AUTHORS", "POETS", "ARTISTS", "WOMEN'S", "CHILDREN'S", "GUILD",
+                   "WORKBOOK", "WORKBOOKS", "ARTS", "POETRY", "PUZZLES", "GAMES", "GUIDE", "ZONE"}
 # Whole names that are brands/series rather than people (checked after removing punctuation).
 CORPORATE_NAMES = {"DK", "USBORNE", "PAPERBLANKS", "BLUEY", "LEGO", "DISNEY", "MARVEL",
                    "LONELY PLANET", "STUDIO FLAME TREE", "TRAVEL DK", "PEPPA PIG",
@@ -39,6 +40,11 @@ OVERRIDES = {
     "TZU SUN": "Sun Tzu",
     "FINEL HONIGMAN ANA": "Ana Finel Honigman",
     "CHICHESTER CLARK EMMA": "Emma Chichester Clark",
+    "SANCHEZ VEGARA MARIA ISABEL": "Maria Isabel Sánchez Vegara",
+    "MCCALL SMITH ALEXANDER": "Alexander McCall Smith",
+    "TYSON NEIL DEGRASSE": "Neil deGrasse Tyson",
+    "JAH JAH JAHRI": "Jahri Jah Jah",
+    "ALEX CLARK ART": "Alex Clark Art",
 }
 
 # Kept in capitals inside organisation names.
