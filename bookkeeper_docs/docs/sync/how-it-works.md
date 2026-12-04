@@ -58,3 +58,5 @@ A few rules sit on top of this:
 Every book that's hidden is listed in BookKeeper with the reason, for example "Bookscan status OP is not for the web".
 
 For the full list of codes and the fields that are sent, see [What syncs to the website](./outbound).
+
+For what the BookKeeper window shows and what to do about it, see [Using the BookKeeper window](../bookkeeper-window.md).

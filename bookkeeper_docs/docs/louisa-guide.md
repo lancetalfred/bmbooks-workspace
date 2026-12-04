@@ -21,7 +21,7 @@ BookKeeper runs quietly in the background on the shop computer. Every hour it re
 | You add a new book with a title and a price | It appears on the website within 1 hour, set to **Active** |
 | A book sells in-store | The stock count on the website updates within 1 hour |
 | You change a price | The new price shows on the website within 1 hour |
-| You change a book's status to a not-for-web code, such as **OP** (Out of Print) or **AD** (Not To Web) | It disappears from the website within 1 hour. BookKeeper lists it under Warnings with the reason |
+| You change a book's status to a not-for-web code, such as **OP** (Out of Print) or **AD** (Not To Web) | It disappears from the website within 1 hour. BookKeeper lists it under **Hidden** with the reason |
 | You take a book off the web list, or move it to a non-web department such as **GFS** (Gifts – non web) | It disappears from the website within 1 hour, listed the same way |
 | You change a book back to **ACT** (active) or put it back on the web list | It reappears on the website within 1 hour (if it has a price) |
 
@@ -43,13 +43,28 @@ You don't need to do anything in Shopify — it happens on its own.
 - **Straight away:** set it to **Draft** in Shopify. It stays hidden until you set it back to **Active** in Shopify. Changes in Bookscan won't switch it back on.
 - Books are never deleted from the website, only hidden.
 
-If lots of books drop off the website list at once (more than 50), BookKeeper shows **Hiding paused** instead of hiding them. Let Lance know, so he can check nothing has gone wrong in Bookscan first.
+If lots of books drop off the website list at once (more than 50), BookKeeper turns orange and shows **Hiding paused** instead of hiding them. Let Lance know, so he can check nothing has gone wrong in Bookscan first.
 
 ---
 
 ## What customers see for out-of-stock books
 
-If a book has no copies on the shelf, it doesn't disappear from the website. Instead, it shows as **"Available to order"** — customers can still buy it, and you'll order it in when the order comes through.
+If a book has no copies on the shelf, it doesn't disappear from the website. Instead, it shows as **Available** with "We can order this for you – ETA to be advised". Customers can still buy it, and you'll order it in when the order comes through. See [Website orders for books we don't have in stock](./website-orders/out-of-stock-orders.md).
+
+---
+
+## Author names on the website
+
+Bookscan stores author names surname first, for example `LEWIS C S`. BookKeeper turns them into the usual display form:
+
+| Name has | On the website |
+|---|---|
+| Initials | Written like C.S. Lewis |
+| Middle names | Kept |
+| Two or more authors | Joined with "&" |
+| Brands, such as Lonely Planet | Kept as they are |
+
+If an author name looks wrong on the website, tell Lance. There's a list of exceptions he can add it to.
 
 ---
 
@@ -86,29 +101,26 @@ Each book also has a tag for the month it was hidden, for example `hidden-2026-1
 
 The website updates every hour, not in real time. There's a short window where, for example, a book sold in-store might still show as "in stock" online. In practice this is rarely a problem, but it's worth knowing.
 
-If you need to trigger an update immediately, double-click the **Sync Now** shortcut on the shop computer desktop. You can also click the **Sync Now** button inside the BookKeeper window.
+If you need to update the website straight away, click **Sync Now** in the BookKeeper window, or right-click the dot next to the clock and choose **Sync Now**.
 
 ---
 
 ## The BookKeeper window
 
-When you open BookKeeper via the desktop shortcut, you'll see:
+BookKeeper shows a coloured dot next to the clock. Click it, or the BookKeeper shortcut on the desktop, to open the window.
 
-| What you see | What it means |
-|---|---|
-| 🟢 **Running** | A sync is in progress — leave it to finish |
-| ⚫ **Idle** | No sync running — everything is up to date |
-| 🟡 **Warning** | Sync ran but skipped some books — contact Lance if this persists |
-| 🔴 **Idle** (red dot) | Last sync failed — contact Lance |
-| **Last sync:** date/time | When the most recent sync ran |
-| **Mode: Delta sync** | Only changed products were processed (normal) |
-| **Created: 9** | New books added to the website this sync |
-| **Updated: 28** | Existing books updated (price, stock, etc.) |
-| **Errors: 0** | Problems during sync — click to see which books |
+| Colour | Headline | What to do |
+|---|---|---|
+| 🟢 Green | **All good** | Nothing |
+| 🔵 Blue | **Syncing…** | Nothing. Leave it to finish |
+| 🟠 Orange | **Needs attention** | Fix the books listed in Bookscan |
+| 🔴 Red | **Not working** | Contact Lance |
 
-You can click **Created**, **Updated**, or **Errors** to see a list of exactly which books were affected.
+Click **Created**, **Updated**, **Hidden**, **Warnings** or **Errors** to see which books were affected.
 
-Close the window when you're done — BookKeeper continues running in the background automatically.
+Closing the window doesn't stop BookKeeper. It keeps going next to the clock.
+
+See [Using the BookKeeper window](./bookkeeper-window.md) for what each colour and count means, and the pop-ups you'll see.
 
 ---
 
@@ -153,22 +165,25 @@ When a customer buys online, Shopify records the order. At the moment, you'll ne
 
 If a book is showing the wrong price, wrong stock, or isn't appearing at all:
 
-1. Check it looks correct in Bookscan first — the website always reflects what's in Bookscan
-2. If Bookscan looks right, wait for the next sync cycle (up to 1 hour)
-3. If it still looks wrong after that, contact Lance
+1. Check it looks correct in Bookscan first. The website always matches Bookscan
+2. If the book has gone from the website, click **Hidden** in BookKeeper to see why
+3. If Bookscan looks right, wait for the next sync (up to 1 hour)
+4. If it still looks wrong after that, contact Lance
 
 ---
 
 ## If the sync stops working
 
 Signs that something might be wrong:
+- The dot next to the clock is red (**Not working**)
+- A pop-up says **Sync failed** and gives a reason
+- You haven't seen a sync pop-up for a couple of hours
 - Stock levels on the website haven't changed after in-store sales
 - A book you added to Bookscan yesterday still isn't on the website
-- The BookKeeper window shows a red dot or yellow warning
 
-You might also see an error message that mentions "DBF schema validation failed" — this means a Bookscan update changed something the sync depends on, and it has stopped deliberately to prevent incorrect data reaching the website.
+If the reason is **Bookscan files changed**, a Bookscan update changed something the sync relies on. The sync stops on purpose so wrong details don't reach the website.
 
-**What to do:** Contact Lance. He'll check the log file on the shop computer and fix it. You don't need to do anything technical yourself.
+**What to do:** Contact Lance. You don't need to do anything technical yourself.
 
 ---
 

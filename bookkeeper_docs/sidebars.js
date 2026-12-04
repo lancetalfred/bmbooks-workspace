@@ -5,6 +5,15 @@ const sidebars = {
   mainSidebar: [
     'intro',
     'louisa-guide',
+    'bookkeeper-window',
+    {
+      type: 'category',
+      label: 'Website orders',
+      items: [
+        'website-orders/special-order-request',
+        'website-orders/out-of-stock-orders',
+      ],
+    },
     {
       type: 'category',
       label: 'Sync',
