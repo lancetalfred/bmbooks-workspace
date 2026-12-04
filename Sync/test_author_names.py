@@ -52,6 +52,9 @@ CASES = {
     "UNEMPLOYED PHILOSOPHERS GUILD": "Unemployed Philosophers Guild",
     "POETRY NEW ZEALAND": "Poetry New Zealand",
     "START RIGHT WORKBOOK": "Start Right Workbook",
+    "ROYAL BOTANIC GARDENS KEW": "Royal Botanic Gardens Kew",
+    "JENKINS REID TAYLOR": "Taylor Jenkins Reid",
+    "CONAN DOYLE ARTHUR": "Arthur Conan Doyle",
 }
 
 

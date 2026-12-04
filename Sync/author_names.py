@@ -26,7 +26,7 @@ CORPORATE_WORDS = {"PLANET", "EDITORS", "EDITOR", "WEEKLY", "PUBLISHING", "PUBLI
                    "OF", "THE", "V&A", "ANONYMOUS", "VARIOUS", "HUB", "WRITERS", "OBSERVATORY",
                    "IN", "GALLERY", "CLUB", "SCHOOL", "COLLEGE", "CENTRE", "CENTER", "NETWORK",
                    "MINISTRY", "AUTHORS", "POETS", "ARTISTS", "WOMEN'S", "CHILDREN'S", "GUILD",
-                   "WORKBOOK", "WORKBOOKS", "ARTS", "POETRY", "PUZZLES", "GAMES", "GUIDE", "ZONE"}
+                   "WORKBOOK", "WORKBOOKS", "ARTS", "POETRY", "PUZZLES", "GAMES", "GUIDE", "ZONE", "GARDENS"}
 # Whole names that are brands/series rather than people (checked after removing punctuation).
 CORPORATE_NAMES = {"DK", "USBORNE", "PAPERBLANKS", "BLUEY", "LEGO", "DISNEY", "MARVEL",
                    "LONELY PLANET", "STUDIO FLAME TREE", "TRAVEL DK", "PEPPA PIG",
@@ -45,6 +45,17 @@ OVERRIDES = {
     "TYSON NEIL DEGRASSE": "Neil deGrasse Tyson",
     "JAH JAH JAHRI": "Jahri Jah Jah",
     "ALEX CLARK ART": "Alex Clark Art",
+    "JENKINS REID TAYLOR": "Taylor Jenkins Reid",
+    "TUHIWAI SMITH LINDA": "Linda Tuhiwai Smith",
+    "ROSIE MADE A THING": "Rosie Made a Thing",
+    "MCMORLAND HUNTER JANE": "Jane McMorland Hunter",
+    "KIDS P I": "PI Kids",
+    "EASTON ELLIS BRET": "Bret Easton Ellis",
+    "CONAN DOYLE ARTHUR": "Arthur Conan Doyle",
+    "AUTHORS VARIOUS": "Various Authors",
+    "SMALL RYLAND PETERS &": "Ryland Peters & Small",
+    "SCOTT FITZGERALD F": "F. Scott Fitzgerald",
+    "SAINT-EXUPERY ANTOINE DE": "Antoine de Saint-Exupéry",
 }
 
 # Kept in capitals inside organisation names.
