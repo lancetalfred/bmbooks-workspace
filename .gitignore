@@ -43,3 +43,6 @@ bookkeeper_docs/build/
 
 # Logs
 *.log
+
+# Barcode backfill output (product data)
+Tools/barcode_backfill/out/
