@@ -10,8 +10,9 @@ so no redirect points at a Draft or missing product:
                  (repoint_hidden.py logic), else a title search.
                  No product at all -> /search?q=<slug words>.
   category rows  category_map.csv as reviewed.
-  manual rows    a small CSV (source,target[,reason]) for pages, archives and
-                 old slugs; these override anything generated.
+  manual rows    small CSVs (source,target[,reason]) for pages, archives, old
+                 slugs and hand-mapped high-traffic rows; these override
+                 anything generated (--manual is repeatable, later files win).
   GSC rows       product URLs that earned impressions but are not in the WP
                  sitemap (deleted products) get the same product rule.
 
@@ -23,6 +24,7 @@ Usage (from the workspace root):
         --products Reports/redirects/shopify_products_<date>.csv \
         --collections Reports/redirects/shopify_collections_api_<date>.csv \
         --manual Reports/redirects/manual_rows.csv \
+        --manual Reports/redirects/overrides.csv \
         --out Reports/redirects/redirect_map_final.csv
 """
 
@@ -35,7 +37,7 @@ from collections import Counter
 from pathlib import Path
 
 from repoint_hidden import (DEFAULT_CACHE, best_collection, load_membership,
-                            product_handle, read_collection_sizes, search_path)
+                            product_handle, read_collection_sizes)
 
 ROOT = Path(__file__).resolve().parents[2]
 REPORTS = ROOT / "Reports" / "redirects"
@@ -43,6 +45,8 @@ REPORTS = ROOT / "Reports" / "redirects"
 SUFFIX_RE = re.compile(r"-\d{1,2}$")       # WooCommerce duplicate-slug suffix
 LONG_NUM_RE = re.compile(r"-\d{5,}$")      # trailing stock/ID numbers in slugs
 SEARCH_WORDS = 6                            # storefront search ANDs terms; keep it short
+TITLE_WORDS = 4                             # distinctive words kept from a full title
+STOPWORDS = {"a", "an", "the", "of", "and", "to", "in", "for", "with", "on", "at", "by", "from"}
 
 
 def source_path(url):
@@ -107,8 +111,21 @@ def product_target(cat, isbn, old_target, slug, membership, sizes):
         return f"/collections/{coll}", "collection", f"draft ({how}): best collection"
     title = cat.title.get(handle) or (info or {}).get("title", "")
     if title:
-        return search_path(title), "search", f"draft ({how}): title search"
+        return short_title_search(title), "search", f"draft ({how}): title search"
     return slug_search(slug), "search", f"draft ({how}): slug search"
+
+
+def short_title_search(title):
+    """Search on the first TITLE_WORDS distinctive words of the main title.
+
+    Full titles with subtitles and edition notes are what make Shopify's
+    search return nothing, so drop everything after " - ", ":" or "(" and
+    skip stopwords.
+    """
+    main = re.split(r"\s+-\s+|:|\(", title, maxsplit=1)[0]
+    words = [w for w in re.findall(r"[A-Za-z0-9']+", main) if w.lower() not in STOPWORDS]
+    words = words[:TITLE_WORDS] or re.findall(r"[A-Za-z0-9']+", title)[:TITLE_WORDS]
+    return "/search?q=" + urllib.parse.quote_plus(" ".join(words))
 
 
 def gsc_product_urls(path):
@@ -153,8 +170,8 @@ def build(args):
         if r.get("new_path"):
             final[source_path(r["old_url"])] = (r["new_path"], target_type(r["new_path"]),
                                                 f"category map ({r.get('status', '')})")
-    if args.manual:
-        for r in read_csv(args.manual):
+    for manual in args.manual or []:  # later files win
+        for r in read_csv(manual):
             final[source_path(r["source"])] = (r["target"], target_type(r["target"]),
                                                r.get("reason") or "manual")
 
@@ -186,7 +203,9 @@ def main():
     ap.add_argument("--products", type=Path, required=True, help="fresh fetch_shopify_handles.py export")
     ap.add_argument("--collections", type=Path, required=True, help="CSV with handle,products columns")
     ap.add_argument("--categories", type=Path, default=REPORTS / "category_map.csv")
-    ap.add_argument("--manual", type=Path, help="CSV source,target[,reason]; overrides generated rows")
+    ap.add_argument("--manual", type=Path, action="append",
+                    help="CSV source,target[,reason]; overrides generated rows. Repeatable; "
+                         "later files win (e.g. manual_rows.csv then overrides.csv)")
     ap.add_argument("--gsc", type=Path, help="GSC pages JSON; adds product URLs missing from the map")
     ap.add_argument("--cache", type=Path, default=DEFAULT_CACHE)
     ap.add_argument("--refresh", action="store_true", help="refetch all collection memberships")
