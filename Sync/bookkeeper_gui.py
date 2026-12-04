@@ -99,6 +99,54 @@ def clock(ts):
     return time.strftime("%I:%M %p", time.localtime(ts)).lstrip("0").lower()
 
 
+def _n(count, word):
+    return f"{count} {word}{'' if count == 1 else 's'}"
+
+
+def notification_for(summary):
+    """(title, message) for the pop-up after a finished run. Louisa uses the
+    'successful' pop-up as her sign the sync is working, so a finished run always
+    says so, with anything to look at added after."""
+    if summary.get("status") == "failed":
+        return "BookKeeper ✖", f"Sync failed — {summary.get('reason') or 'unknown problem'}. Contact Lance."
+    to_fix, paused = 0, False
+    for item in summary.get("warning_items") or []:
+        kind, row = split_warning(item)
+        if kind == "hidden":
+            continue
+        if row[1] == HIDING_PAUSED:
+            paused = True
+        else:
+            to_fix += 1
+    hidden = summary.get("hidden", 0) or 0
+    errors = len(summary.get("error_items") or []) or (summary.get("errors", 0) or 0)
+    extras = []
+    if hidden:
+        extras.append(f"{hidden} hidden")
+    if to_fix:
+        extras.append(f"{_n(to_fix, 'book')} to fix")
+    if paused:
+        extras.append("hiding paused")
+    if errors:
+        extras.append(f"{_n(errors, 'book')} failed")
+    message = (f"Bookscan ↔ Shopify sync successful — "
+               f"{summary.get('created', 0)} new, {summary.get('updated', 0)} updated")
+    if extras:
+        message += " · " + " · ".join(extras)
+    title = "BookKeeper ⚠" if (errors or to_fix or paused) else "BookKeeper ✓"
+    return title, message
+
+
+def show_notification(title, message):
+    """Windows pop-up. Silent no-op if winotify is missing or Windows refuses."""
+    try:
+        from winotify import Notification
+        Notification(app_id="BookKeeper", title=title, msg=message,
+                     icon=ICON_FILE if os.path.exists(ICON_FILE) else "").show()
+    except Exception:
+        pass
+
+
 def finished_at(summary):
     """When the summarised run finished, as epoch seconds (None if unknown).
     Older summaries only have a local 'completed' string."""
@@ -185,6 +233,7 @@ class BookKeeperApp:
             pass                       # icon missing or not supported: keep the default
         self.commands      = commands or queue.Queue()   # from the tray and second launches (other threads)
         self.summary       = None
+        self._last_notified = None   # finished time of the last run announced; None until startup load
         self._summary_mtime = None
         self.state         = None
         self.tray          = None
@@ -202,6 +251,7 @@ class BookKeeperApp:
 
         self._build_ui()
         self._reload_summary_if_changed()
+        self._last_notified = finished_at(self.summary) if self.summary else 0   # don't announce the old result
         self._seek_log_to_end()
         if pystray is not None:
             self.tray = Tray(self.commands)
@@ -354,6 +404,7 @@ class BookKeeperApp:
         except (OSError, ValueError):
             return                     # mid-swap or unreadable: try again next poll
         self.summary = data
+        self._announce(data)
         if self._lock_mtime() is not None:
             return                     # a run is going: the log fills the lists live; reload when it ends
         self._summary_mtime = mtime
@@ -365,6 +416,15 @@ class BookKeeperApp:
         for item in data.get("warning_items", []):
             self._add_warning(item)
         self._refresh_counts()
+
+    def _announce(self, summary):
+        """Pop-up for a run that finished since the last one announced."""
+        if self._last_notified is None:
+            return                     # startup load: nothing new to announce
+        done = finished_at(summary)
+        if done and done != self._last_notified:
+            self._last_notified = done
+            show_notification(*notification_for(summary))
 
     @staticmethod
     def _lock_mtime():

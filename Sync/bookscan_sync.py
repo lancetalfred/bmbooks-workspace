@@ -182,22 +182,6 @@ BINDING_MAP = {
 # NOTIFICATIONS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _notify(title, message):
-    """Send a Windows toast notification. Silent no-op on non-Windows or if winotify is absent."""
-    try:
-        from winotify import Notification
-        icon = os.path.join(_BASE_DIR, "bookkeeper.ico")
-        toast = Notification(
-            app_id="BookKeeper",
-            title=title,
-            msg=message,
-            icon=icon if os.path.exists(icon) else "",
-        )
-        toast.show()
-    except Exception:
-        pass
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # LOGGING
 # ─────────────────────────────────────────────────────────────────────────────
@@ -1229,28 +1213,6 @@ def failure_reason(exc):
     return "Unexpected problem"
 
 
-def _n(count, word):
-    return f"{count} {word}{'' if count == 1 else 's'}"
-
-
-def success_toast(created, updated, hidden, to_fix, errors, hide_paused):
-    """(title, message) for the pop-up after a finished run."""
-    extras = []
-    if hidden:
-        extras.append(f"{hidden} hidden")
-    if to_fix:
-        extras.append(f"{_n(to_fix, 'book')} to fix")
-    if hide_paused:
-        extras.append("hiding paused")
-    if errors:
-        extras.append(f"{_n(errors, 'book')} failed")
-    message = f"Bookscan ↔ Shopify sync successful — {created} new, {updated} updated"
-    if extras:
-        message += " · " + " · ".join(extras)
-    title = "BookKeeper ⚠" if (errors or to_fix or hide_paused) else "BookKeeper ✓"
-    return title, message
-
-
 def write_summary(status, kind, **fields):
     """Record a run's outcome for BookKeeper. `finished_utc` is epoch seconds (immune to daylight saving)."""
     data = {
@@ -1280,7 +1242,6 @@ def run_sync():
                 write_summary("failed", kind, reason=reason)
             except Exception:
                 log.exception("Could not record the failed run")
-        _notify("BookKeeper ✖", f"Sync failed — {reason}. Contact Lance.")
         if ONCE:
             raise                              # non-zero exit, so Task Scheduler shows the failure too
     finally:
@@ -1408,8 +1369,6 @@ def _run_sync_inner():
             log.info(f"WARN     [—] Hiding paused ||| {msg}")
             warning_list.append(["—", "Hiding paused", msg])
             write_hide_preview(dropped)
-            if hide_paused != state.get("hide_paused", 0):   # notify once per new count, not every hour
-                _notify("BookKeeper ⚠", f"Hiding paused: {hide_paused} books dropped out at once")
         else:
             hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
             warning_list.extend(hidden_list)          # BookKeeper shows these under Hidden, not Warnings
@@ -1518,9 +1477,9 @@ def _run_sync_inner():
             warning_items=warning_list, error_items=error_list,
         )
 
-    # One pop-up per finished run. Louisa uses it as her sign the sync is working,
-    # so it always says "successful", with anything to look at added after.
-    _notify(*success_toast(created, updated, len(hidden_list), warnings, errors, hide_paused))
+    # No pop-up from here: BookKeeper's tray app shows one when it sees this
+    # summary. Pop-ups from a Task Scheduler-launched process don't reach the
+    # desktop reliably (4 Dec), and the tray app always runs on the desktop.
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -103,6 +103,48 @@ def test_book_titles_cant_trigger_control_lines():
     assert gui.RE_ERROR.search(err).group(1) == "978Y"
 
 
+def test_popup_always_says_successful():
+    assert gui.notification_for(ok(created=3, updated=12)) == ("BookKeeper ✓", "Bookscan ↔ Shopify sync successful — 3 new, 12 updated")
+    hidden = [["1", "A", gui.HIDDEN_PREFIX + "Bookscan status OP is not for the web"]] * 2
+    s = ok(created=0, updated=1, hidden=2, warning_items=hidden + [["2", "B", "No price — synced as Draft"]])
+    title, msg = gui.notification_for(s)
+    assert title == "BookKeeper ⚠" and msg.endswith("· 2 hidden · 1 book to fix"), msg
+    paused = ok(warning_items=[["—", gui.HIDING_PAUSED, "x"]])
+    assert gui.notification_for(paused)[1].endswith("· hiding paused")
+    assert gui.notification_for(ok(hidden=3))[0] == "BookKeeper ✓"     # hidden alone is fine
+
+
+def test_failed_run_popup():
+    t, m = gui.notification_for(ok(status="failed", reason="Shopify login failed"))
+    assert t == "BookKeeper ✖" and m == "Sync failed — Shopify login failed. Contact Lance."
+
+
+class _FakeApp:
+    """Just enough of BookKeeperApp to test _announce without a window."""
+    _announce = gui.BookKeeperApp._announce
+
+    def __init__(self, last):
+        self._last_notified = last
+
+
+def test_announce_only_new_runs():
+    shown = []
+    real = gui.show_notification
+    gui.show_notification = lambda t, m: shown.append(m)
+    try:
+        app = _FakeApp(None)                       # startup load: never announced
+        app._announce(ok(age_min=5))
+        assert shown == []
+        first = ok(age_min=5)
+        app = _FakeApp(gui.finished_at(first))     # startup done, old result remembered
+        app._announce(first)
+        assert shown == []                         # same run: no repeat
+        app._announce(ok(age_min=0, created=1))    # a new run finished
+        assert len(shown) == 1 and "1 new" in shown[0]
+    finally:
+        gui.show_notification = real
+
+
 if __name__ == "__main__":
     tests = [v for k, v in dict(globals()).items() if k.startswith("test_")]
     for t in tests:
