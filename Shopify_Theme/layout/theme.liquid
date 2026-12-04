@@ -97,25 +97,61 @@
     </script>
     {% endif %}
     {% if request.page_type == 'product' %}
+    {%- comment -%}
+      Book node: shares the @id that Shopify's `structured_data` Product node
+      (sections/product-information.liquid) emits, so search engines merge the two
+      into one Product + Book entity (price/availability come from Shopify's node).
+      Only output for real ISBN-13s (978/979); Bookscan stores plain EANs for gifts
+      and stationery in the same metafield.
+    {%- endcomment -%}
+    {%- assign _isbn = product.metafields.bookscan.isbn | strip -%}
+    {%- assign _isbn_prefix = '' -%}
+    {%- if _isbn.size == 13 -%}{%- assign _isbn_prefix = _isbn | slice: 0, 3 -%}{%- endif -%}
+    {%- if _isbn_prefix == '978' or _isbn_prefix == '979' -%}
+    {%- assign _author = product.metafields.bookscan.author | strip -%}
+    {%- assign _pub = product.metafields.bookscan.publication_date | strip -%}
+    {%- assign _date = '' -%}
+    {%- if _pub contains '/' -%}
+      {%- assign _d = _pub | split: '/' -%}
+      {%- if _d.size == 3 and _d[2].size == 4 -%}
+        {%- assign _date = _d[2] | append: '-' | append: _d[1] | append: '-' | append: _d[0] -%}
+      {%- endif -%}
+    {%- elsif _pub contains '-' -%}
+      {%- assign _date = _pub -%}
+    {%- endif -%}
+    {%- case product.type -%}
+      {%- when 'Paperback', 'Trade Paperback' -%}{%- assign _format = 'https://schema.org/Paperback' -%}
+      {%- when 'Hardback' -%}{%- assign _format = 'https://schema.org/Hardcover' -%}
+      {%- else -%}{%- assign _format = '' -%}
+    {%- endcase -%}
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
       "@type": "Book",
+      "@id": {{ product.url | append: '#product' | json }},
       "name": {{ product.title | json }},
-      "isbn": {{ product.metafields.bookscan.isbn | json }},
-      "author": {
-        "@type": "Person",
-        "name": {{ product.metafields.bookscan.author | json }}
-      },
-      "publisher": {
-        "@type": "Organization",
-        "name": {{ product.vendor | json }}
-      },
-      "datePublished": {{ product.metafields.bookscan.publication_date | json }},
-      "bookFormat": {{ product.type | json }},
-      "url": {{ product.url | prepend: shop.url | json }},
+      "isbn": {{ _isbn | json }},
+      {% if _author != blank %}"author": { "@type": "Person", "name": {{ _author | json }} },{% endif %}
+      {% if product.vendor != blank and product.vendor != shop.name %}"publisher": { "@type": "Organization", "name": {{ product.vendor | json }} },{% endif %}
+      {% if _date != blank %}"datePublished": {{ _date | json }},{% endif %}
+      {% if _format != blank %}"bookFormat": {{ _format | json }},{% endif %}
       {% assign _bg = "" %}{% for _t in product.tags %}{% unless _t contains "_" %}{% if _bg != "" %}{% assign _bg = _bg | append: "~" %}{% endif %}{% assign _bg = _bg | append: _t %}{% endunless %}{% endfor %}{% if _bg != "" %}"bookGenre": {{ _bg | split: "~" | json }},{% endif %}
-      "image": {{ product.featured_image | image_url: width: 800 | prepend: 'https:' | json }}
+      {% if product.featured_image %}"image": {{ product.featured_image | image_url: width: 800 | prepend: 'https:' | json }},{% endif %}
+      "url": {{ product.url | prepend: shop.url | json }}
+    }
+    </script>
+    {%- endif -%}
+    {%- comment -%} Mirrors the visible .bmb-breadcrumb block in templates/product.json {%- endcomment -%}
+    {%- assign _col = product.collections.first -%}
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@type": "BreadcrumbList",
+      "itemListElement": [
+        { "@type": "ListItem", "position": 1, "name": "Home", "item": {{ shop.url | append: '/' | json }} },
+        {% if _col %}{ "@type": "ListItem", "position": 2, "name": {{ _col.title | json }}, "item": {{ _col.url | prepend: shop.url | json }} },{% endif %}
+        { "@type": "ListItem", "position": {% if _col %}3{% else %}2{% endif %}, "name": {{ product.title | json }} }
+      ]
     }
     </script>
     {% endif %}
