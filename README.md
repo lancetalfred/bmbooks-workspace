@@ -2,7 +2,7 @@
 
 WooCommerce → Shopify migration for Bruce McKenzie Booksellers — my mother‑in‑law's independent bookshop on the same Palmerston North street for nearly 30 years. Built solo end‑to‑end (architecture, data migration, storefront), with an AI‑assisted engineering workflow — in direct collaboration with the owner.
 
-**Status:** Pre‑go‑live. Storefront is built, themed, and syncing hourly; launch pending the owner's window.
+**Status:** Pre‑go‑live. Storefront is built, themed, and syncing hourly; cutover planned for early January 2027.
 
 ## Highlights
 
@@ -11,6 +11,10 @@ WooCommerce → Shopify migration for Bruce McKenzie Booksellers — my mother�
 - Genre enrichment at scale: BIC‑based mapping with AI generation + independent AI audit; 2,820 titles re‑tagged and validated pre‑launch
 - Theme and UX: customized Horizon theme; 75 SEO‑structured collections; owner‑friendly desktop status app
 - UAT: NZ checkout test order, Bogus Gateway, order confirmation emails; staging→production workflow documented
+- Sync health the owner can read at a glance: four‑state status window, tray icon and pop‑ups; a heartbeat lock so a crashed run can't block the next one
+- Catalogue hygiene: books the POS marks not‑for‑web are hidden (never deleted) and labelled with the reason, with a safety cap and a reviewed backlog run
+- Author names: POS "SURNAME GIVEN" records turned into proper display names (initials, particles, co‑authors, brands); about 3,000 names corrected
+- Search and AI visibility: competitor benchmark against NZ independents, a real homepage H1 and title, Help and Special Orders pages, and product structured data with the ISBN as GTIN
 
 ## The problem
 
@@ -26,7 +30,7 @@ A 38,000‑book catalog lived in a 1980s DBF format, bridged to the web by a sin
 
 ## AI usage — where it actually helped
 
-Built with Claude Code inside VS Code. AI generated the bulk genre mappings; a second, independent AI audit flagged six systematic errors before anything touched production. Also accelerated script scaffolding and performance debugging.
+Built with Claude Code inside VS Code. AI generated the bulk genre mappings; a second, independent AI audit flagged six systematic errors before anything touched production. Also accelerated script scaffolding and performance debugging. For storefront changes, separate agents play designer, front‑end engineer and SEO specialist and review each other's proposals before the product owner approves; mockups are built from real screenshots, and changes are verified on a staging theme by measuring the rendered page, not just by reading code.
 
 ## Tech stack
 
@@ -50,10 +54,12 @@ Feature branches off `main`, PRs with a lightweight template, CI on every PR (se
 
 ## Go‑live plan (what's left)
 
-- Owner's DNS window → cutover
+- Move DNS to Cloudflare, then cut over (early January 2027)
 - Customer import at launch
 - 301 redirect mapping and post‑launch 404/SEO monitoring
-- GMC intentionally deferred; reviews not migrated by design
+- Owner sign‑off on Help and Special Orders wording (delivery, returns, lead times)
+- After launch: backfill ISBN barcodes, re‑measure search and AI visibility, move the sync from hourly to every 15 minutes
+- Google Merchant Center intentionally deferred; reviews not migrated by design
 
 ## Why this exists
 
