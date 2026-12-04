@@ -14,6 +14,9 @@ The point-of-sale and inventory system used in the BMBooks shop. It handles in-s
 **BookKeeper for Shopify**
 The custom integration built for BMBooks that automatically keeps the Shopify website in sync with Bookscan. Runs on the shop machine in the background every hour.
 
+**bookkeeper-hidden (tag)**
+A tag BookKeeper adds in Shopify to every book it has hidden from the website, along with a tag giving the reason (such as `hidden-op`) and the month. It is removed automatically if the book comes back. See [Seeing which books BookKeeper has hidden](./louisa-guide.md#seeing-which-books-bookkeeper-has-hidden).
+
 **CSTATUS**
 A field in Bookscan's MASTER.DBF that records the availability status of a book. The active code is `ACT`. BookKeeper uses this to decide whether a book should sync to Shopify — books with a not-for-web status are excluded, using a list of not-for-web codes such as `OP` (Out of Print) and `AD` (Not To Web).
 

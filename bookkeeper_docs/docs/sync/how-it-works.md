@@ -52,6 +52,7 @@ A few rules sit on top of this:
 - **A price of $0 hides a book**, and it goes live again once it has a price.
 - **A book that comes back** (put back on the web list, or its status changed back) is treated like a new book.
 - **A book hidden by hand in Shopify** (set to Draft) stays hidden. The sync doesn't switch it back on.
+- **Hidden books are labelled in Shopify** with a `bookkeeper-hidden` tag and a reason tag, so they can all be found in one list. See [Seeing which books BookKeeper has hidden](../louisa-guide.md#seeing-which-books-bookkeeper-has-hidden).
 - **Safety limit:** if more than 50 books would be hidden at once, BookKeeper hides none of them and shows "Hiding paused" instead. That usually means something went wrong reading Bookscan, so Lance checks it first.
 
 Every book that's hidden is listed in BookKeeper with the reason, for example "Bookscan status OP is not for the web".

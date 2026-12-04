@@ -3,6 +3,13 @@ import { debounce, onDocumentLoaded, setHeaderMenuStyle } from '@theme/utilities
 import { MegaMenuHoverEvent } from '@theme/events';
 
 /**
+ * BMBooks: grace period before a dropdown closes after the pointer leaves it.
+ * Without it the menu shut the instant the pointer paused or slipped between
+ * the menu bar and the dropdown (Louisa, 4 Dec). Re-entering cancels the close.
+ */
+const CLOSE_DELAY_MS = 250;
+
+/**
  * A custom element that manages a header menu.
  *
  * @typedef {Object} State
@@ -34,6 +41,7 @@ class HeaderMenu extends Component {
     super.disconnectedCallback();
     window.removeEventListener('resize', this.#resizeListener);
     document.body.removeEventListener('pointermove', this.#onPointerMove);
+    this.#cancelClose();
     if (this.#state.activeItem) {
       this.#stopPointerTracking(this.#state.activeItem);
     }
@@ -63,6 +71,17 @@ class HeaderMenu extends Component {
    * @type {ReturnType<typeof setTimeout> | undefined}
    */
   #pointerIdleTimer;
+
+  /**
+   * Pending delayed close (see CLOSE_DELAY_MS).
+   * @type {ReturnType<typeof setTimeout> | undefined}
+   */
+  #closeTimer;
+
+  #cancelClose() {
+    clearTimeout(this.#closeTimer);
+    this.#closeTimer = undefined;
+  }
 
   /**
    * Last known pointer position for Safari hit-test reconciliation.
@@ -166,6 +185,7 @@ class HeaderMenu extends Component {
    * @param {PointerEvent | FocusEvent} event
    */
   activate = (event) => {
+    this.#cancelClose(); // back over the menu (same or another item): keep it open
     this.dispatchEvent(new MegaMenuHoverEvent());
 
     if (!(event.target instanceof Element) || !this.headerComponent) return;
@@ -246,7 +266,29 @@ class HeaderMenu extends Component {
     this.#setFullOpenHeaderHeight(finalHeight);
     this.style.setProperty('--submenu-opacity', '1');
     this.#startPointerTracking(item, previouslyActiveItem);
+    if (submenu && isDefaultSlot) this.#remeasure(item, submenu);
   };
+
+  /**
+   * BMBooks: measure the dropdown again once it has rendered. The first
+   * measurement can happen before a long list (e.g. Non-Fiction) has finished
+   * drawing; the dropdown is clipped to that height, and the pointer below the
+   * clip counts as "outside", so the menu closed halfway down (4 Dec recording).
+   * @param {HTMLElement} item
+   * @param {HTMLElement} submenu
+   */
+  #remeasure(item, submenu) {
+    const update = () => {
+      if (this.#state.activeItem !== item) return;
+      const height = submenu.offsetHeight;
+      if (height > 0) {
+        this.headerComponent?.style.setProperty('--submenu-height', `${height}px`);
+        this.#setFullOpenHeaderHeight(height);
+      }
+    };
+    requestAnimationFrame(() => requestAnimationFrame(update));
+    setTimeout(update, 200);
+  }
 
   /**
    * Deactivate the active item after a delay
@@ -269,7 +311,38 @@ class HeaderMenu extends Component {
       return;
     }
 
-    this.#deactivate();
+    if (event.type === 'pointerleave') {
+      // Mouse: wait a moment, so a pause or small slip doesn't close the dropdown.
+      const item = this.#state.activeItem;
+      this.#cancelClose();
+      this.#closeTimer = setTimeout(() => this.#closeUnlessHovered(item), CLOSE_DELAY_MS);
+      return;
+    }
+
+    this.#deactivate(); // keyboard (blur): close straight away
+  }
+
+  /**
+   * BMBooks: at the end of the close delay, check where the pointer really is.
+   * The dropdown unrolls with an animation; a pointer that "left" while the
+   * dropdown was still drawing can end up over it once it finishes, and the
+   * browser fires no new event for a still pointer, so the menu used to close
+   * under the mouse (4 Dec). Stay open if the pointer is over this item or its
+   * dropdown; switch if it's over another menu item; otherwise close.
+   * @param {HTMLElement | null} item
+   */
+  #closeUnlessHovered(item) {
+    this.#closeTimer = undefined;
+    if (!item || item !== this.#state.activeItem) return;
+    const { x, y } = this.#lastPointer;
+    const under = document.elementFromPoint(x, y);
+    const listItem = under?.closest('.menu-list__list-item');
+    if (listItem && listItem.contains(item)) return; // still over this item or its dropdown
+    if (listItem && this.contains(listItem)) {
+      listItem.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false })); // over another item: switch
+      return;
+    }
+    this.#deactivate(item);
   }
 
   /**

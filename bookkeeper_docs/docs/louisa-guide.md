@@ -53,6 +53,35 @@ If a book has no copies on the shelf, it doesn't disappear from the website. Ins
 
 ---
 
+## Seeing which books BookKeeper has hidden
+
+Every book BookKeeper hides is labelled with tags in Shopify, so you can see them all in one list. Customers don't see these tags.
+
+1. In Shopify admin, go to **Products**
+2. In the search box, type `tag:bookkeeper-hidden` (or use **Filter → Tagged with** and enter `bookkeeper-hidden`)
+3. Save it as a view called **Hidden by BookKeeper**, so it's one click next time
+
+To narrow the list, search for a reason tag instead:
+
+| Tag | Why it was hidden |
+|---|---|
+| `hidden-op` | Out of print |
+| `hidden-ad` | Not to web |
+| `hidden-off-weblist` | Taken off the web list |
+| `hidden-not-in-bookscan` | No longer in Bookscan |
+| `hidden-dept-gfs` | In the GFS (Gifts – non web) department |
+| `hidden-no-title` | No title in Bookscan |
+
+Other not-for-web status codes and departments follow the same pattern, for example `hidden-dept-` plus the department code.
+
+Each book also has a tag for the month it was hidden, for example `hidden-2026-12`.
+
+- Books you hid yourself in Shopify, and $0 books, aren't in this list
+- When a book comes back onto the website, its tags are removed automatically
+- The same search works in the Shopify app on your phone
+
+---
+
 ## The 1-hour window
 
 The website updates every hour, not in real time. There's a short window where, for example, a book sold in-store might still show as "in stock" online. In practice this is rarely a problem, but it's worth knowing.

@@ -24,6 +24,7 @@ import csv
 import hashlib
 import logging
 import schedule
+import re
 import requests
 import json
 from datetime import datetime
@@ -181,31 +182,25 @@ BINDING_MAP = {
 # NOTIFICATIONS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _notify(title, message):
-    """Send a Windows toast notification. Silent no-op on non-Windows or if winotify is absent."""
-    try:
-        from winotify import Notification
-        icon = os.path.join(_BASE_DIR, "bookkeeper.ico")
-        toast = Notification(
-            app_id="BookKeeper",
-            title=title,
-            msg=message,
-            icon=icon if os.path.exists(icon) else "",
-        )
-        toast.show()
-    except Exception:
-        pass
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # LOGGING
 # ─────────────────────────────────────────────────────────────────────────────
+
+# Windows defaults to the cp1252 code page, which can't write "→" (stock
+# changes) and garbles "—", so BookKeeper misread the log. Write the log as
+# UTF-8 (bookkeeper_gui.py reads it as UTF-8), and never let the console
+# (or no console, under Task Scheduler) raise on a character it can't show.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
-        logging.FileHandler(LOG_FILE),
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
         logging.StreamHandler()
     ]
 )
@@ -304,6 +299,18 @@ class ShopifyAPI:
             prod = e["node"]["product"]
             found[int(prod["id"].rsplit("/", 1)[-1])] = (prod["status"].lower(), prod.get("title") or "")
         return [(pid, status, title) for pid, (status, title) in found.items()]
+
+    def add_tags(self, product_id, tags):
+        """Add tags without touching the product's other tags (GraphQL tagsAdd)."""
+        query = """
+        mutation addTags($id: ID!, $tags: [String!]!) {
+          tagsAdd(id: $id, tags: $tags) { userErrors { field message } }
+        }
+        """
+        result = self._graphql(query, {"id": f"gid://shopify/Product/{product_id}", "tags": list(tags)})
+        errors = result.get("data", {}).get("tagsAdd", {}).get("userErrors") or []
+        if errors:
+            raise RuntimeError(f"tagsAdd errors: {errors}")
 
     def set_product_status(self, product_id, status):
         """Change only a product's status ("active" / "draft")."""
@@ -849,7 +856,9 @@ def _merge_tags(new_bookscan_tags, prev_bookscan_tags, current_shopify_tags, is_
     if is_new or not current_shopify_tags:
         return new_bookscan_tags
     prev_managed = set(prev_bookscan_tags or [])
-    preserved = [t for t in current_shopify_tags if t not in prev_managed]
+    # A book being synced is back in Bookscan's web list, so any "hidden by
+    # BookKeeper" labels from an earlier hide no longer apply.
+    preserved = [t for t in current_shopify_tags if t not in prev_managed and not is_hide_tag(t)]
     return preserved + new_bookscan_tags
 
 
@@ -980,9 +989,49 @@ def write_hide_preview(dropped):
     log.info(f"  List of {len(dropped):,} dropped book(s) written to {HIDE_PREVIEW_FILE}")
 
 
-def hide_dropped_book(shopify, isbn):
+# ── Labels on hidden books ────────────────────────────────────────────────────
+# A book the sync hides gets tags, so Shopify can show "Hidden by BookKeeper"
+# (and why, and since when) and a later tidy-up can tell these apart from $0
+# books or Drafts Louisa set by hand. The tags come off if the book comes back.
+
+HIDDEN_TAG        = "bookkeeper-hidden"
+HIDDEN_TAG_PREFIX = "hidden-"
+
+
+def is_hide_tag(tag):
+    return tag == HIDDEN_TAG or tag.startswith(HIDDEN_TAG_PREFIX)
+
+
+def _reason_slug(reason):
+    """'Bookscan status OP is not for the web' -> 'op'; department GFS -> 'dept-gfs'."""
+    m = re.match(r"Bookscan status (\S+)", reason or "")
+    if m:
+        return re.sub(r"[^a-z0-9]+", "-", m.group(1).lower()).strip("-")
+    m = re.match(r"Bookscan department (\S+)", reason or "")
+    if m:
+        dept = m.group(1).lower()
+        return "dept-" + ("blank" if dept == "(blank)" else re.sub(r"[^a-z0-9]+", "-", dept).strip("-"))
+    text = (reason or "").lower()
+    if "web list" in text:
+        return "off-weblist"
+    if "no longer in bookscan" in text:
+        return "not-in-bookscan"
+    if "no title" in text:
+        return "no-title"
+    return "other"
+
+
+def hide_tags(reason, when=None):
+    """Tags for a book hidden for `reason`: who, why and the month it was hidden."""
+    month = (when or datetime.now()).strftime("%Y-%m")
+    return [HIDDEN_TAG, HIDDEN_TAG_PREFIX + _reason_slug(reason), HIDDEN_TAG_PREFIX + month]
+
+
+def hide_dropped_book(shopify, isbn, reason=""):
     """
-    Set every Active Shopify copy of a dropped book to Draft. Never deletes.
+    Set every Active Shopify copy of a dropped book to Draft, labelled with
+    hide_tags(reason). Never deletes. Tags go on first, so if the status change
+    fails the book is retried next run rather than left Draft without a label.
     Returns (action, shopify_title). action is "hidden" (at least one copy set to
     Draft), "left" (in Shopify but not Active, e.g. Louisa already hid it, so it is
     left alone) or "absent". shopify_title is "" when absent.
@@ -992,6 +1041,7 @@ def hide_dropped_book(shopify, isbn):
         return "absent", ""
     active = [pid for pid, status, _ in matches if status == "active"]
     for pid in active:
+        shopify.add_tags(pid, hide_tags(reason))
         shopify.set_product_status(pid, "draft")
     return ("hidden" if active else "left"), matches[0][2]
 
@@ -1015,7 +1065,7 @@ def process_dropped(shopify, dropped, new_hashes, new_fields):
         if n % 25 == 0:
             heartbeat()                       # a big hide run can take ~45 min
         try:
-            action, shopify_title = hide_dropped_book(shopify, isbn)
+            action, shopify_title = hide_dropped_book(shopify, isbn, reason)
         except Exception as e:
             log.error(f"Error    [{isbn}] {title} — could not hide from website: {e}")
             error_items.append([isbn, title, f"Could not hide from website: {e}"])
@@ -1163,28 +1213,6 @@ def failure_reason(exc):
     return "Unexpected problem"
 
 
-def _n(count, word):
-    return f"{count} {word}{'' if count == 1 else 's'}"
-
-
-def success_toast(created, updated, hidden, to_fix, errors, hide_paused):
-    """(title, message) for the pop-up after a finished run."""
-    extras = []
-    if hidden:
-        extras.append(f"{hidden} hidden")
-    if to_fix:
-        extras.append(f"{_n(to_fix, 'book')} to fix")
-    if hide_paused:
-        extras.append("hiding paused")
-    if errors:
-        extras.append(f"{_n(errors, 'book')} failed")
-    message = f"Bookscan ↔ Shopify sync successful — {created} new, {updated} updated"
-    if extras:
-        message += " · " + " · ".join(extras)
-    title = "BookKeeper ⚠" if (errors or to_fix or hide_paused) else "BookKeeper ✓"
-    return title, message
-
-
 def write_summary(status, kind, **fields):
     """Record a run's outcome for BookKeeper. `finished_utc` is epoch seconds (immune to daylight saving)."""
     data = {
@@ -1214,7 +1242,6 @@ def run_sync():
                 write_summary("failed", kind, reason=reason)
             except Exception:
                 log.exception("Could not record the failed run")
-        _notify("BookKeeper ✖", f"Sync failed — {reason}. Contact Lance.")
         if ONCE:
             raise                              # non-zero exit, so Task Scheduler shows the failure too
     finally:
@@ -1342,8 +1369,6 @@ def _run_sync_inner():
             log.info(f"WARN     [—] Hiding paused ||| {msg}")
             warning_list.append(["—", "Hiding paused", msg])
             write_hide_preview(dropped)
-            if hide_paused != state.get("hide_paused", 0):   # notify once per new count, not every hour
-                _notify("BookKeeper ⚠", f"Hiding paused: {hide_paused} books dropped out at once")
         else:
             hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
             warning_list.extend(hidden_list)          # BookKeeper shows these under Hidden, not Warnings
@@ -1452,9 +1477,9 @@ def _run_sync_inner():
             warning_items=warning_list, error_items=error_list,
         )
 
-    # One pop-up per finished run. Louisa uses it as her sign the sync is working,
-    # so it always says "successful", with anything to look at added after.
-    _notify(*success_toast(created, updated, len(hidden_list), warnings, errors, hide_paused))
+    # No pop-up from here: BookKeeper's tray app shows one when it sees this
+    # summary. Pop-ups from a Task Scheduler-launched process don't reach the
+    # desktop reliably (4 Dec), and the tray app always runs on the desktop.
 
 
 # ─────────────────────────────────────────────────────────────────────────────

@@ -20,6 +20,7 @@ class FakeShopify:
         self.catalogue = catalogue
         self.fail = set(fail)
         self.set_calls = []
+        self.tag_calls = []
 
     def find_products_by_sku(self, sku):
         if sku in self.fail:
@@ -28,6 +29,9 @@ class FakeShopify:
 
     def set_product_status(self, product_id, status):
         self.set_calls.append((product_id, status))
+
+    def add_tags(self, product_id, tags):
+        self.tag_calls.append((product_id, list(tags)))
 
 
 def test_find_dropped_reasons_and_titles():
@@ -93,6 +97,36 @@ def test_bookkeeper_window_counts_hidden_separately():
     assert gui.split_warning(hidden[0]) == ("hidden", ["H", "Book H", "Bookscan status OP is not for the web"])
     assert gui.split_warning(["X", "Book X", "No price — synced as Draft"])[0] == "warning"
     assert gui.split_warning(["—", gui.HIDING_PAUSED, "2,028 books dropped out"])[0] == "warning"
+
+
+def test_hidden_books_are_labelled_with_why_and_when():
+    shop = FakeShopify({"OP1": [(11, "active", "Book")], "MINE": [(12, "draft", "Louisa's")]})
+    dropped = {"OP1": ("Book", "Bookscan status OP is not for the web"), "MINE": ("Louisa's", "Bookscan status AD is not for the web")}
+    bs.process_dropped(shop, dropped, {k: "h" for k in dropped}, {})
+    assert len(shop.tag_calls) == 1, shop.tag_calls          # Louisa's own Draft isn't labelled
+    pid, tags = shop.tag_calls[0]
+    assert pid == 11 and tags[0] == "bookkeeper-hidden" and tags[1] == "hidden-op", tags
+    assert tags[2].startswith("hidden-20"), tags
+
+
+def test_reason_slugs():
+    cases = {
+        "Bookscan status OP is not for the web": "op",
+        "Bookscan status AD": "ad",
+        "Bookscan department GFS is not for the web": "dept-gfs",
+        "Bookscan department (blank) is not for the web": "dept-blank",
+        "Not on the Bookscan web list (or marked inactive there)": "off-weblist",
+        "No longer in Bookscan": "not-in-bookscan",
+        "No title in Bookscan": "no-title",
+    }
+    for reason, slug in cases.items():
+        assert bs._reason_slug(reason) == slug, (reason, bs._reason_slug(reason))
+
+
+def test_labels_come_off_when_a_book_comes_back():
+    current = ["Fiction", "Romance", "bookkeeper-hidden", "hidden-op", "hidden-2026-12"]
+    merged = bs._merge_tags(["Fiction"], ["Fiction"], current, is_new=False)
+    assert merged == ["Romance", "Fiction"], merged          # enrichment tag kept, hide labels gone
 
 
 if __name__ == "__main__":

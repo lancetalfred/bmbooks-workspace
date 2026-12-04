@@ -60,41 +60,6 @@
   %}
 </div>
 
-{% stylesheet %}
-  /* Match homepage carousel: card size and spacing */
-  @media screen and (min-width: 750px) {
-    [data-testid="collections-list-grid"].resource-list--grid {
-      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-      gap: 24px 8px;
-    }
-  }
-
-  /* Consistent image sizing without cropping */
-  [data-testid="collections-list-grid"] .collection-card__image {
-    aspect-ratio: 3 / 4;
-    overflow: hidden;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    background-color: rgb(var(--color-foreground-rgb) / var(--opacity-5));
-  }
-
-  [data-testid="collections-list-grid"] .collection-card__image .resource-image__image {
-    object-fit: contain;
-    width: 100%;
-    height: 100%;
-  }
-
-  /* Collection titles: heading style to match carousel typography */
-  [data-testid="collections-list-grid"] .collection-card__content {
-    font-family: var(--font-primary--family);
-    font-weight: var(--font-primary--weight);
-    font-size: 0.875rem;
-    letter-spacing: 0.02em;
-    text-transform: uppercase;
-  }
-{% endstylesheet %}
-
 {% schema %}
 {
   "name": "t:names.collection_list",

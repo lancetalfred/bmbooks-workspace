@@ -104,15 +104,13 @@ class _Patch:
     def __enter__(self):
         d = tempfile.mkdtemp()
         self.saved = {k: getattr(bs, k) for k in
-                      ("_run_sync_inner", "SUMMARY_FILE", "LOCK_FILE", "ONCE", "DRY_RUN", "ISBN_FILTER", "_notify")}
+                      ("_run_sync_inner", "SUMMARY_FILE", "LOCK_FILE", "ONCE", "DRY_RUN", "ISBN_FILTER")}
         bs._run_sync_inner = self.inner
         bs.SUMMARY_FILE = os.path.join(d, "last_run_summary.json")
         bs.LOCK_FILE = os.path.join(d, "sync.lock")
         bs.ONCE = False
         bs.DRY_RUN = self.flags.get("dry", False)
         bs.ISBN_FILTER = self.flags.get("isbn")
-        self.toasts = []
-        bs._notify = lambda title, msg: self.toasts.append(msg)
         return self
 
     def __exit__(self, *exc):
@@ -125,14 +123,13 @@ def _boom():
 
 
 def test_failed_run_is_recorded_and_lock_released():
-    with _Patch(_boom) as p:
+    with _Patch(_boom):
         bs.run_sync()
         data = json.load(open(bs.SUMMARY_FILE, encoding="utf-8"))
         assert data["status"] == "failed" and data["kind"] == "delta", data
         assert data["reason"] == "No internet, or Shopify unreachable"
         assert data["finished_utc"] > 0 and data["error_items"] == []
         assert not os.path.exists(bs.LOCK_FILE)
-        assert p.toasts and "Sync failed" in p.toasts[0]
 
 
 def test_dry_and_isbn_runs_leave_the_summary_alone():
@@ -148,15 +145,6 @@ def test_skipped_when_another_run_holds_the_lock():
         assert bs.acquire_lock()
         bs.run_sync()
         assert ran == [] and os.path.exists(bs.LOCK_FILE)   # didn't run, didn't steal the lock
-
-
-def test_popup_always_says_successful():
-    assert bs.success_toast(3, 12, 0, 0, 0, 0) == ("BookKeeper ✓", "Bookscan ↔ Shopify sync successful — 3 new, 12 updated")
-    title, msg = bs.success_toast(0, 1, 2, 1, 0, 0)
-    assert title == "BookKeeper ⚠" and msg.startswith("Bookscan ↔ Shopify sync successful")
-    assert msg.endswith("· 2 hidden · 1 book to fix"), msg
-    assert bs.success_toast(0, 0, 0, 0, 0, 2028)[1].endswith("· hiding paused")
-    assert bs.success_toast(0, 0, 3, 0, 0, 0)[0] == "BookKeeper ✓"   # hidden alone is fine
 
 
 def test_atomic_write_leaves_no_temp_file():
