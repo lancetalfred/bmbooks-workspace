@@ -16,7 +16,7 @@
           "type": "text",
           "name": "t:names.heading",
           "settings": {
-            "text": "<p>Bruce McKenzie Booksellers</p>",
+            "text": "<h1><strong>Bruce McKenzie Booksellers</strong></h1>",
             "width": "fit-content",
             "max_width": "normal",
             "alignment": "left",
@@ -42,7 +42,7 @@
           "type": "text",
           "name": "t:names.text",
           "settings": {
-            "text": "<p>Palmerston North's independent bookshop, loved for its classic charm, curated selection, and friendly local team.</p>",
+            "text": "<p>Palmerston North's independent bookshop since 1996. Visit us at 37 George Street, or order online and we'll deliver anywhere in New Zealand.</p>",
             "width": "fit-content",
             "max_width": "normal",
             "alignment": "left",
