@@ -20,9 +20,11 @@ import sys
 import os
 import time
 import base64
+import csv
 import hashlib
 import logging
 import schedule
+import re
 import requests
 import json
 from datetime import datetime
@@ -36,7 +38,7 @@ from dbfread import DBF
 # ─────────────────────────────────────────────────────────────────────────────
 
 SHOPIFY_STORE_URL    = os.environ.get("SHOPIFY_STORE_URL", "bruce-mckenzie-booksellers.myshopify.com")
-SHOPIFY_ACCESS_TOKEN = os.environ["SHOPIFY_ACCESS_TOKEN"]
+SHOPIFY_ACCESS_TOKEN = os.environ.get("SHOPIFY_ACCESS_TOKEN", "")   # checked at run time, so a missing token is recorded as a failed run
 
 # DBF file paths — Z:\bookscan on the shop machine, confirmed via dry-run 2026-05-12.
 # Mapped drive — actual location may be a network share or local subfolder.
@@ -126,6 +128,13 @@ DEPARTMENT_EXCLUDE = {
 # Keep False before go-live bulk-activate. Flip to True after bulk-activate is done.
 AUTO_PUBLISH = True
 
+# Books the sync handled before that have now dropped out in Bookscan (off the web list,
+# not-for-web status or department, no title, or gone) are set to Draft in Shopify — never
+# deleted. If more than this many drop out in one run, none are hidden and BookKeeper warns
+# instead: a guard against a damaged or half-copied Bookscan file hiding live books.
+# After checking the list (--dry-run shows it), run once with --hide-backlog to lift the limit.
+MAX_AUTO_HIDE = 50
+
 # Sync settings
 SYNC_INTERVAL_HOURS = 1
 LOG_FILE            = os.path.join(_BASE_DIR, "bookscan_sync.log")
@@ -134,6 +143,8 @@ FULL_SYNC           = "--full"    in sys.argv
 ONCE                = "--once"    in sys.argv
 MAX_PRODUCTS        = None   # limit for testing — set to None for full production sync
 ISBN_FILTER         = next((a.split("=", 1)[1] for a in sys.argv if a.startswith("--isbn=")), None)
+HIDE_BACKLOG        = "--hide-backlog" in sys.argv   # lift MAX_AUTO_HIDE for one reviewed run
+HIDE_PREVIEW_FILE   = os.path.join(_BASE_DIR, "hide_preview.csv")
 LOCK_FILE           = os.path.join(os.path.dirname(os.path.abspath(__file__)), "sync.lock")
 
 
@@ -171,31 +182,25 @@ BINDING_MAP = {
 # NOTIFICATIONS
 # ─────────────────────────────────────────────────────────────────────────────
 
-def _notify(title, message):
-    """Send a Windows toast notification. Silent no-op on non-Windows or if winotify is absent."""
-    try:
-        from winotify import Notification
-        icon = os.path.join(_BASE_DIR, "bookkeeper.ico")
-        toast = Notification(
-            app_id="BookKeeper",
-            title=title,
-            msg=message,
-            icon=icon if os.path.exists(icon) else "",
-        )
-        toast.show()
-    except Exception:
-        pass
-
-
 # ─────────────────────────────────────────────────────────────────────────────
 # LOGGING
 # ─────────────────────────────────────────────────────────────────────────────
+
+# Windows defaults to the cp1252 code page, which can't write "→" (stock
+# changes) and garbles "—", so BookKeeper misread the log. Write the log as
+# UTF-8 (bookkeeper_gui.py reads it as UTF-8), and never let the console
+# (or no console, under Task Scheduler) raise on a character it can't show.
+for _stream in (sys.stdout, sys.stderr):
+    try:
+        _stream.reconfigure(errors="replace")
+    except (AttributeError, ValueError):
+        pass
 
 logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s [%(levelname)s] %(message)s",
     handlers=[
-        logging.FileHandler(LOG_FILE),
+        logging.FileHandler(LOG_FILE, encoding="utf-8"),
         logging.StreamHandler()
     ]
 )
@@ -218,7 +223,7 @@ class ShopifyAPI:
 
     def _request(self, method, endpoint, data=None):
         url = f"{self.base}/{endpoint}"
-        response = requests.request(method, url, headers=self.headers, json=data)
+        response = requests.request(method, url, headers=self.headers, json=data, timeout=HTTP_TIMEOUT)
         time.sleep(0.6)   # ~1.6 req/sec — safely under Shopify Basic plan limit
         response.raise_for_status()
         return response.json()
@@ -227,7 +232,7 @@ class ShopifyAPI:
         """Send a GraphQL admin API request. Raises on transport or GraphQL errors."""
         url = f"{self.base}/graphql.json"
         payload = {"query": query, "variables": variables or {}}
-        response = requests.post(url, headers=self.headers, json=payload)
+        response = requests.post(url, headers=self.headers, json=payload, timeout=HTTP_TIMEOUT)
         time.sleep(0.6)
         response.raise_for_status()
         result = response.json()
@@ -273,6 +278,43 @@ class ShopifyAPI:
         product_id        = int(node["product"]["id"].rsplit("/", 1)[-1])
         inventory_item_id = int(node["inventoryItem"]["id"].rsplit("/", 1)[-1])
         return product_id, variant_id, inventory_item_id
+
+    def find_products_by_sku(self, sku):
+        """
+        Return every product with a variant of this exact SKU as [(product_id, status, title)],
+        status lower-case ("active", "draft", "archived"). Looks at up to 5 matches so a
+        duplicate product left over from the old duplicate-creation bug is hidden too.
+        """
+        query = """
+        query findProductsBySku($q: String!) {
+          productVariants(first: 5, query: $q) {
+            edges { node { product { id status title } } }
+          }
+        }
+        """
+        result = self._graphql(query, {"q": f'sku:"{sku}"'})
+        edges = result.get("data", {}).get("productVariants", {}).get("edges", [])
+        found = {}
+        for e in edges:
+            prod = e["node"]["product"]
+            found[int(prod["id"].rsplit("/", 1)[-1])] = (prod["status"].lower(), prod.get("title") or "")
+        return [(pid, status, title) for pid, (status, title) in found.items()]
+
+    def add_tags(self, product_id, tags):
+        """Add tags without touching the product's other tags (GraphQL tagsAdd)."""
+        query = """
+        mutation addTags($id: ID!, $tags: [String!]!) {
+          tagsAdd(id: $id, tags: $tags) { userErrors { field message } }
+        }
+        """
+        result = self._graphql(query, {"id": f"gid://shopify/Product/{product_id}", "tags": list(tags)})
+        errors = result.get("data", {}).get("tagsAdd", {}).get("userErrors") or []
+        if errors:
+            raise RuntimeError(f"tagsAdd errors: {errors}")
+
+    def set_product_status(self, product_id, status):
+        """Change only a product's status ("active" / "draft")."""
+        return self.update_product(product_id, {"id": product_id, "status": status})
 
     def create_product(self, product_data):
         result = self._request("POST", "products.json", {"product": product_data})
@@ -359,7 +401,7 @@ class ShopifyAPI:
 # ─────────────────────────────────────────────────────────────────────────────
 
 def resolve_image(isbn):
-    """
+    r"""
     Return (image_dict, source_label) for this ISBN, or (None, None).
 
     Resolution order:
@@ -407,9 +449,28 @@ def load_state():
     return {"last_run": None, "hashes": {}, "fields": {}, "bookscan_tags": {}}
 
 
+def _write_json_atomic(path, data, **dump_kwargs):
+    """Write JSON to a temp file, then swap it in. A power cut mid-write leaves
+    the old file intact instead of a half-written one that breaks the next run."""
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, **dump_kwargs)
+        f.flush()
+        os.fsync(f.fileno())
+    # On Windows the swap is refused while another process (BookKeeper) has the
+    # file open for a moment, so retry briefly before giving up.
+    for attempt in range(10):
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError:
+            if attempt == 9:
+                raise
+            time.sleep(0.2)
+
+
 def save_state(state):
-    with open(STATE_FILE, "w") as f:
-        json.dump(state, f, indent=2)
+    _write_json_atomic(STATE_FILE, state, indent=2)   # ensure_ascii default: file stays plain ASCII
 
 
 def _field_snapshot(p):
@@ -629,12 +690,20 @@ def _format_author(raw):
     return f"{first} {last}"
 
 
-def read_products():
+def read_products(reasons_out=None, watch=None):
     """
     Read all web-listed products from MASTER.DBF, joined with PUBLISHER.DBF.
     Only includes ISBNs present in WEBLIST with INACTIVE=False.
     Returns a list of normalised product dicts.
+
+    reasons_out: optional dict, filled with {isbn: plain-English reason} for each
+    skipped MASTER record whose ISBN is in `watch` (all ISBNs if watch is None).
+    Used to tell Louisa why a book was hidden from the website.
     """
+    def _skip(isbn, reason):
+        if reasons_out is not None and (watch is None or isbn in watch):
+            reasons_out[isbn] = reason
+
     pub_map          = load_publisher_map()
     web_isbns        = load_weblist()        # {isbn: (maincat_id, subcat_id)}
     maincat_map, subcat_map = load_category_maps()
@@ -649,20 +718,24 @@ def read_products():
 
         # Only sync products listed on the website
         if isbn not in web_isbns:
+            _skip(isbn, "Not on the Bookscan web list (or marked inactive there)")
             continue
 
         cstatus = (r.get("CSTATUS") or "").strip()
         if cstatus in STATUS_EXCLUDE:
             status_skipped += 1
+            _skip(isbn, f"Bookscan status {cstatus} is not for the web")
             continue
 
         department = (r.get("DEPARTMENT") or "").strip()
         if department in DEPARTMENT_EXCLUDE:
             dept_skipped += 1
+            _skip(isbn, f"Bookscan department {department or '(blank)'} is not for the web")
             continue
 
         title = str(r["TITLE"]).strip()
         if not title or not isbn:
+            _skip(isbn, "No title in Bookscan")
             continue
 
         # Pull enriched fields from PUBLISHER.DBF
@@ -783,7 +856,9 @@ def _merge_tags(new_bookscan_tags, prev_bookscan_tags, current_shopify_tags, is_
     if is_new or not current_shopify_tags:
         return new_bookscan_tags
     prev_managed = set(prev_bookscan_tags or [])
-    preserved = [t for t in current_shopify_tags if t not in prev_managed]
+    # A book being synced is back in Bookscan's web list, so any "hidden by
+    # BookKeeper" labels from an earlier hide no longer apply.
+    preserved = [t for t in current_shopify_tags if t not in prev_managed and not is_hide_tag(t)]
     return preserved + new_bookscan_tags
 
 
@@ -884,12 +959,293 @@ def to_shopify_product(p, image=None, is_new=False, variant_id=None, prev_booksc
 # SYNC JOB
 # ─────────────────────────────────────────────────────────────────────────────
 
+# ─────────────────────────────────────────────────────────────────────────────
+# DROPPED BOOKS — hide books that are no longer for the web in Bookscan
+# ─────────────────────────────────────────────────────────────────────────────
+
+UNKNOWN_TITLE = "(title unknown)"
+
+
+def find_dropped(known, products, reasons, prev_fields):
+    """
+    Books the sync handled before (`known`) that are not in this run's web products.
+    Returns {isbn: (title, reason)}, reason in plain English for Louisa.
+    """
+    current = {p["isbn"] for p in products}
+    return {
+        isbn: (prev_fields.get(isbn, {}).get("title") or UNKNOWN_TITLE,
+               reasons.get(isbn, "No longer in Bookscan"))
+        for isbn in sorted(known - current)
+    }
+
+
+def write_hide_preview(dropped):
+    """Write the dropped books to a CSV so they can be reviewed before hiding."""
+    with open(HIDE_PREVIEW_FILE, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["ISBN", "Title", "Reason"])
+        for isbn, (title, reason) in dropped.items():
+            w.writerow([isbn, title, reason])
+    log.info(f"  List of {len(dropped):,} dropped book(s) written to {HIDE_PREVIEW_FILE}")
+
+
+# ── Labels on hidden books ────────────────────────────────────────────────────
+# A book the sync hides gets tags, so Shopify can show "Hidden by BookKeeper"
+# (and why, and since when) and a later tidy-up can tell these apart from $0
+# books or Drafts Louisa set by hand. The tags come off if the book comes back.
+
+HIDDEN_TAG        = "bookkeeper-hidden"
+HIDDEN_TAG_PREFIX = "hidden-"
+
+
+def is_hide_tag(tag):
+    return tag == HIDDEN_TAG or tag.startswith(HIDDEN_TAG_PREFIX)
+
+
+def _reason_slug(reason):
+    """'Bookscan status OP is not for the web' -> 'op'; department GFS -> 'dept-gfs'."""
+    m = re.match(r"Bookscan status (\S+)", reason or "")
+    if m:
+        return re.sub(r"[^a-z0-9]+", "-", m.group(1).lower()).strip("-")
+    m = re.match(r"Bookscan department (\S+)", reason or "")
+    if m:
+        dept = m.group(1).lower()
+        return "dept-" + ("blank" if dept == "(blank)" else re.sub(r"[^a-z0-9]+", "-", dept).strip("-"))
+    text = (reason or "").lower()
+    if "web list" in text:
+        return "off-weblist"
+    if "no longer in bookscan" in text:
+        return "not-in-bookscan"
+    if "no title" in text:
+        return "no-title"
+    return "other"
+
+
+def hide_tags(reason, when=None):
+    """Tags for a book hidden for `reason`: who, why and the month it was hidden."""
+    month = (when or datetime.now()).strftime("%Y-%m")
+    return [HIDDEN_TAG, HIDDEN_TAG_PREFIX + _reason_slug(reason), HIDDEN_TAG_PREFIX + month]
+
+
+def hide_dropped_book(shopify, isbn, reason=""):
+    """
+    Set every Active Shopify copy of a dropped book to Draft, labelled with
+    hide_tags(reason). Never deletes. Tags go on first, so if the status change
+    fails the book is retried next run rather than left Draft without a label.
+    Returns (action, shopify_title). action is "hidden" (at least one copy set to
+    Draft), "left" (in Shopify but not Active, e.g. Louisa already hid it, so it is
+    left alone) or "absent". shopify_title is "" when absent.
+    """
+    matches = shopify.find_products_by_sku(isbn)
+    if not matches:
+        return "absent", ""
+    active = [pid for pid, status, _ in matches if status == "active"]
+    for pid in active:
+        shopify.add_tags(pid, hide_tags(reason))
+        shopify.set_product_status(pid, "draft")
+    return ("hidden" if active else "left"), matches[0][2]
+
+
+def process_dropped(shopify, dropped, new_hashes, new_fields):
+    """
+    Hide each dropped book, then forget its hash so it is handled only once.
+
+    - hidden / absent: hash and field snapshot removed. If the book comes back in
+      Bookscan it is treated like a new book: Active if priced, Draft if $0.
+    - left: only the hash is removed. Its field snapshot stays, so if it comes back
+      its Shopify status is left as it is (a Draft Louisa set herself stays Draft).
+    - bookscan_tags are kept, so a returning book's old category/status tags are
+      replaced rather than kept alongside the new ones.
+    - On an API error the hash is kept, so the next run tries again.
+
+    Returns (hidden_items, error_items) in BookKeeper's [isbn, title, text] shape.
+    """
+    hidden_items, error_items = [], []
+    for n, (isbn, (title, reason)) in enumerate(dropped.items(), 1):
+        if n % 25 == 0:
+            heartbeat()                       # a big hide run can take ~45 min
+        try:
+            action, shopify_title = hide_dropped_book(shopify, isbn, reason)
+        except Exception as e:
+            log.error(f"Error    [{isbn}] {title} — could not hide from website: {e}")
+            error_items.append([isbn, title, f"Could not hide from website: {e}"])
+            continue
+        if title == UNKNOWN_TITLE and shopify_title:
+            title = shopify_title          # older sync state has no title; Shopify does
+        new_hashes.pop(isbn, None)
+        if action != "left":
+            new_fields.pop(isbn, None)
+        if action == "hidden":
+            issue = f"Hidden from website — {reason}"
+            log.info(f"WARN     [{isbn}] {title} ||| {issue}")
+            hidden_items.append([isbn, title, issue])
+        else:
+            note = "already hidden in Shopify, left as it is" if action == "left" else "not in Shopify"
+            log.info(f"Dropped  [{isbn}] {title} — {reason} ({note})")
+    return hidden_items, error_items
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# RUN HEALTH — lock + heartbeat, run outcome, plain-English failure reasons
+# ─────────────────────────────────────────────────────────────────────────────
+# sync.lock holds the PID of the running sync and is touched as it works (the
+# heartbeat). A lock untouched for LOCK_STALE_SECONDS belongs to a run that
+# died (power cut, killed), so the next run takes it over.
+# last_run_summary.json records the outcome of every real run, ok or failed,
+# so BookKeeper can tell "working" from "broken".
+
+SUMMARY_FILE       = os.path.join(_BASE_DIR, "last_run_summary.json")
+LOCK_STALE_SECONDS = 15 * 60
+HTTP_TIMEOUT       = (10, 60)   # connect, read seconds: a hung call fails instead of stalling the heartbeat
+RECORDED_KINDS     = {"delta", "full", "backlog"}   # dry runs and --isbn runs don't change what BookKeeper shows
+
+
+class MissingTokenError(RuntimeError):
+    pass
+
+
+def _pid_alive(pid):
+    """True if a process with this PID is running."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        handle = k32.OpenProcess(0x1000, False, pid)       # PROCESS_QUERY_LIMITED_INFORMATION
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        k32.GetExitCodeProcess(handle, ctypes.byref(code))
+        k32.CloseHandle(handle)
+        return code.value == 259                           # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def _lock_owner(path):
+    try:
+        with open(path, "r") as f:
+            return int(f.read().strip() or 0)
+    except (OSError, ValueError):
+        return 0
+
+
+def acquire_lock(path=None, stale_after=LOCK_STALE_SECONDS, now=None):
+    """Return True if this run now holds the lock, False if another run has it.
+
+    A lock with no heartbeat for `stale_after` seconds is taken over only if the
+    process that wrote it has gone (power cut, killed). If that process is still
+    alive but silent, it's stuck: leave it, so two runs never write at once.
+    BookKeeper shows "Sync stopped partway" until someone looks.
+    """
+    path = path or LOCK_FILE
+    for _ in range(2):
+        try:
+            fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+        except FileExistsError:
+            try:
+                age = (time.time() if now is None else now) - os.path.getmtime(path)
+            except FileNotFoundError:
+                continue                      # released in between: try again
+            if age < stale_after:
+                return False
+            owner = _lock_owner(path)
+            if _pid_alive(owner):
+                log.warning(f"Sync process {owner} has the lock but no heartbeat for {int(age // 60)} min — leaving it")
+                return False
+            log.warning(f"Taking over a stale lock (no heartbeat for {int(age // 60)} min, process gone)")
+            try:
+                os.remove(path)
+            except FileNotFoundError:
+                pass
+            continue
+        with os.fdopen(fd, "w") as f:
+            f.write(str(os.getpid()))
+        return True
+    return False
+
+
+def release_lock(path=None):
+    """Remove the lock, but only if this process still owns it."""
+    path = path or LOCK_FILE
+    if _lock_owner(path) == os.getpid():
+        Path(path).unlink(missing_ok=True)
+
+
+def heartbeat(path=None):
+    """Mark the running sync as alive (refreshes the lock's modified time)."""
+    try:
+        os.utime(path or LOCK_FILE, None)
+    except OSError:
+        pass
+
+
+def run_kind():
+    if DRY_RUN:
+        return "dry"
+    if ISBN_FILTER:
+        return "isbn"
+    if HIDE_BACKLOG:
+        return "backlog"
+    return "full" if FULL_SYNC else "delta"
+
+
+def failure_reason(exc):
+    """Map an exception to a short reason Louisa can read. Details go to the log."""
+    if isinstance(exc, MissingTokenError):
+        return "Shopify login failed"
+    if isinstance(exc, requests.HTTPError):    # check requests errors before OSError: they subclass it
+        code = exc.response.status_code if exc.response is not None else None
+        return "Shopify login failed" if code in (401, 403) else "Shopify had a problem"
+    if isinstance(exc, (requests.ConnectionError, requests.Timeout)):
+        return "No internet, or Shopify unreachable"
+    if "DBF schema validation failed" in str(exc):
+        return "Bookscan files changed"
+    if isinstance(exc, json.JSONDecodeError):
+        return "Sync record damaged"
+    if isinstance(exc, OSError):
+        return "Can't read the Bookscan files"
+    return "Unexpected problem"
+
+
+def write_summary(status, kind, **fields):
+    """Record a run's outcome for BookKeeper. `finished_utc` is epoch seconds (immune to daylight saving)."""
+    data = {
+        "status":       status,
+        "kind":         kind,
+        "completed":    datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "finished_utc": int(time.time()),
+        "created": 0, "updated": 0, "errors": 0, "warnings": 0, "hidden": 0,
+        "created_items": [], "updated_items": [], "warning_items": [], "error_items": [],
+    }
+    data.update(fields)
+    _write_json_atomic(SUMMARY_FILE, data, indent=2, ensure_ascii=False)
+
+
 def run_sync():
-    Path(LOCK_FILE).touch()
+    if not acquire_lock():
+        log.info("Another sync is already running — skipping this one")
+        return
+    kind = run_kind()
     try:
         _run_sync_inner()
+    except Exception as e:
+        reason = failure_reason(e)
+        log.exception(f"Sync failed — {reason}")
+        if kind in RECORDED_KINDS:
+            try:
+                write_summary("failed", kind, reason=reason)
+            except Exception:
+                log.exception("Could not record the failed run")
+        if ONCE:
+            raise                              # non-zero exit, so Task Scheduler shows the failure too
     finally:
-        Path(LOCK_FILE).unlink(missing_ok=True)
+        release_lock()
 
 
 def _run_sync_inner():
@@ -905,14 +1261,19 @@ def _run_sync_inner():
     if DRY_RUN:
         log.info("DRY RUN — no Shopify API calls will be made")
 
-    _notify("BookKeeper", f"Sync started — {'full sync' if FULL_SYNC else 'delta sync'}")
-
     state = load_state()
     prev_hashes       = state.get("hashes", {})
     prev_fields       = state.get("fields", {})
     prev_bookscan_tags = state.get("bookscan_tags", {})
 
-    products = read_products()
+    # Books handled before that have dropped out in Bookscan (worked out before any --isbn filter)
+    known        = set(prev_hashes)
+    skip_reasons = {}
+    products     = read_products(reasons_out=skip_reasons, watch=known)
+    heartbeat()
+    dropped      = find_dropped(known, products, skip_reasons, prev_fields)
+    if dropped:
+        log.info(f"Dropped out of the sync since last run: {len(dropped):,} book(s)")
 
     # ISBN filter: --isbn=<isbn> restricts sync to a single product (useful for dry-run inspection)
     if ISBN_FILTER:
@@ -973,9 +1334,17 @@ def _run_sync_inner():
                 log.info(f"  [{p['isbn']}] {p['title']} — ${p['price']:.2f} — stock: {p['stock']}")
             if len(to_process) > 20:
                 log.info(f"  ... and {len(to_process) - 20} more")
+        if dropped and not ISBN_FILTER:
+            log.info(f"DRY RUN — {len(dropped):,} dropped book(s) would be set to Draft if Active in Shopify")
+            write_hide_preview(dropped)
+            if len(dropped) > MAX_AUTO_HIDE and not HIDE_BACKLOG:
+                log.info(f"  More than {MAX_AUTO_HIDE}: a normal run would pause hiding. "
+                         "Review the list, then run once with --once --hide-backlog.")
         log.info("Set DRY_RUN = False (or remove --dry-run) to push to Shopify")
         return
 
+    if not SHOPIFY_ACCESS_TOKEN:
+        raise MissingTokenError("SHOPIFY_ACCESS_TOKEN is not set for this Windows account")
     shopify     = ShopifyAPI(SHOPIFY_STORE_URL, SHOPIFY_ACCESS_TOKEN)
     location_id = shopify.get_location_id()
 
@@ -988,12 +1357,35 @@ def _run_sync_inner():
     new_fields        = dict(prev_fields)        # carry forward unchanged field snapshots
     new_bookscan_tags = dict(prev_bookscan_tags) # carry forward unchanged bookscan tag records
 
+    # Hide books that dropped out (before the main loop, so a returning book is
+    # handled by the normal create/update path on a later run).
+    hidden_list = []
+    hide_paused = 0
+    if dropped and not ISBN_FILTER:
+        if len(dropped) > MAX_AUTO_HIDE and not HIDE_BACKLOG:
+            hide_paused = len(dropped)
+            msg = (f"{hide_paused} books dropped out of the web list at once, so none were hidden. "
+                   "Check Bookscan, then ask Lance to review the list.")
+            log.info(f"WARN     [—] Hiding paused ||| {msg}")
+            warning_list.append(["—", "Hiding paused", msg])
+            write_hide_preview(dropped)
+        else:
+            hidden_list, hide_errors = process_dropped(shopify, dropped, new_hashes, new_fields)
+            warning_list.extend(hidden_list)          # BookKeeper shows these under Hidden, not Warnings
+            error_list.extend(hide_errors)
+            errors += len(hide_errors)
+            # Save now, so a crash later in the run doesn't make the next run
+            # mistake these for books Louisa drafted herself.
+            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
+
     for i, p in enumerate(to_process, 1):
         isbn = p["isbn"]
+        heartbeat()                               # every book: a full sync's creates can take ~10 s each
 
         if i % 100 == 0:
             log.info(f"  Progress: {i}/{len(to_process)} — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
-            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags})
+            heartbeat()
+            save_state({"last_run": datetime.now().isoformat(), "hashes": new_hashes, "fields": new_fields, "bookscan_tags": new_bookscan_tags, "hide_paused": hide_paused})
 
         try:
             existing = shopify.find_by_sku(isbn)
@@ -1022,7 +1414,10 @@ def _run_sync_inner():
                 new_bookscan_tags[isbn] = p["tags"]
                 updated += 1
                 log.info(f"Updated  [{isbn}] {p['title']}")
-                diff = _format_diff(prev_fields.get(isbn, {}), _field_snapshot(p))
+                if isbn not in prev_fields and force_status == "active":
+                    diff = "Back on the website — all details refreshed from Bookscan"
+                else:
+                    diff = _format_diff(prev_fields.get(isbn, {}), _field_snapshot(p))
                 log.info(f"DETAIL_U [{isbn}] {diff}")
                 updated_list.append([isbn, p["title"], diff])
                 # Update inventory separately on existing products
@@ -1063,34 +1458,28 @@ def _run_sync_inner():
         "hashes":        new_hashes,
         "fields":        new_fields,
         "bookscan_tags": new_bookscan_tags,
+        "hide_paused":   hide_paused,
     })
 
     log.info("=" * 60)
-    log.info(f"Sync complete — Created: {created}  Updated: {updated}  Warnings: {warnings}  Errors: {errors}")
+    log.info(f"Sync complete — Created: {created}  Updated: {updated}  Hidden: {len(hidden_list)}  Warnings: {warnings}  Errors: {errors}")
     if not ONCE:
         log.info(f"Next run in {SYNC_INTERVAL_HOURS} hours")
     log.info("=" * 60)
 
-    summary_path = os.path.join(_BASE_DIR, "last_run_summary.json")
-    with open(summary_path, "w", encoding="utf-8") as f:
-        json.dump({
-            "completed":     datetime.now().strftime("%Y-%m-%d %H:%M"),
-            "created":       created,
-            "updated":       updated,
-            "errors":        errors,
-            "warnings":      warnings,
-            "created_items": created_list,
-            "updated_items": updated_list,
-            "warning_items": warning_list,
-            "error_items":   error_list,
-        }, f, indent=2, ensure_ascii=False)
+    kind = run_kind()
+    if kind in RECORDED_KINDS:
+        write_summary(
+            "ok", kind,
+            created=created, updated=updated, errors=errors, warnings=warnings,
+            hidden=len(hidden_list),
+            created_items=created_list, updated_items=updated_list,
+            warning_items=warning_list, error_items=error_list,
+        )
 
-    if errors > 0:
-        _notify("BookKeeper ⚠", f"Sync finished with {errors} error(s) — open BookKeeper to review")
-    elif warnings > 0:
-        _notify("BookKeeper ⚠", f"Sync complete — {warnings} data warning(s) — open BookKeeper to review")
-    else:
-        _notify("BookKeeper", f"Sync complete — Created: {created}  Updated: {updated}  Errors: 0")
+    # No pop-up from here: BookKeeper's tray app shows one when it sees this
+    # summary. Pop-ups from a Task Scheduler-launched process don't reach the
+    # desktop reliably (4 Dec), and the tray app always runs on the desktop.
 
 
 # ─────────────────────────────────────────────────────────────────────────────
