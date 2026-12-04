@@ -315,11 +315,34 @@ class HeaderMenu extends Component {
       // Mouse: wait a moment, so a pause or small slip doesn't close the dropdown.
       const item = this.#state.activeItem;
       this.#cancelClose();
-      this.#closeTimer = setTimeout(() => this.#deactivate(item), CLOSE_DELAY_MS);
+      this.#closeTimer = setTimeout(() => this.#closeUnlessHovered(item), CLOSE_DELAY_MS);
       return;
     }
 
     this.#deactivate(); // keyboard (blur): close straight away
+  }
+
+  /**
+   * BMBooks: at the end of the close delay, check where the pointer really is.
+   * The dropdown unrolls with an animation; a pointer that "left" while the
+   * dropdown was still drawing can end up over it once it finishes, and the
+   * browser fires no new event for a still pointer, so the menu used to close
+   * under the mouse (4 Dec). Stay open if the pointer is over this item or its
+   * dropdown; switch if it's over another menu item; otherwise close.
+   * @param {HTMLElement | null} item
+   */
+  #closeUnlessHovered(item) {
+    this.#closeTimer = undefined;
+    if (!item || item !== this.#state.activeItem) return;
+    const { x, y } = this.#lastPointer;
+    const under = document.elementFromPoint(x, y);
+    const listItem = under?.closest('.menu-list__list-item');
+    if (listItem && listItem.contains(item)) return; // still over this item or its dropdown
+    if (listItem && this.contains(listItem)) {
+      listItem.dispatchEvent(new PointerEvent('pointerenter', { bubbles: false })); // over another item: switch
+      return;
+    }
+    this.#deactivate(item);
   }
 
   /**
