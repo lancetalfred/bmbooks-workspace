@@ -385,7 +385,7 @@ class ShopifyAPI:
                 "setQuantities": [{
                     "inventoryItemId": inventory_item_gid,
                     "locationId":      location_gid,
-                    "quantity":        quantity,
+                    "quantity":        shopify_quantity(quantity),   # Shopify rejects negatives (#70)
                     "changeFromQuantity": None    # required from 2026-04; null = no compare check
                 }]
             }
@@ -551,9 +551,23 @@ def _format_created_detail(p):
     return " | ".join(parts)
 
 
+def shopify_quantity(stock):
+    """Return the on-hand quantity to send to Shopify: Bookscan stock, never below 0.
+
+    Bookscan goes negative when a book is sold past zero. Shopify rejects negative
+    on-hand quantities, which used to leave the old (often positive) count in place,
+    so the book page said In Stock when the shop had none (issue #70). Sending 0
+    shows "Available · We can order this for you" instead; the inventory policy
+    stays "continue", so the book can still be ordered.
+    """
+    return max(0, int(stock or 0))
+
+
 def _check_warnings(p):
     """Return a list of data quality issues for this product."""
     issues = []
+    if p.get("stock", 0) < 0:
+        issues.append("Stock below zero in Bookscan")
     if p.get("price", 0) == 0:
         issues.append("No price — synced as Draft")
     if not p.get("author", "").strip():
@@ -571,13 +585,16 @@ def product_hash(p):
     The variant barcode is derived from the ISBN (already the state key), so it
     is deliberately left out: adding it would re-push every product once.
     Existing products get their barcode from Tools/barcode_backfill (issue #59).
+    Stock is hashed as the quantity Shopify gets (clamped at 0, issue #70): a move
+    from -1 to -2 sends nothing new, so it triggers no write. Books already below
+    zero hash differently once, so the first run after the fix sends them 0.
     """
     key = "|".join([
         p.get("title",     ""),
         p.get("author",    ""),
         p.get("publisher", ""),
         str(p.get("price",  0)),
-        str(p.get("stock",  0)),
+        str(shopify_quantity(p.get("stock", 0))),
         p.get("binding",   ""),
         str(p.get("pages",  0)),
         p.get("dim_length",    ""),
@@ -953,7 +970,7 @@ def to_shopify_product(p, image=None, is_new=False, variant_id=None, prev_booksc
             **({"barcode": barcode} if barcode else {}),
             "price":                f"{p['price']:.2f}",
             "inventory_management": "shopify",
-            "inventory_quantity":   p["stock"],
+            "inventory_quantity":   shopify_quantity(p["stock"]),   # never negative (#70)
             "inventory_policy":     "continue",   # "Available to order" when stock = 0
             "weight":               p["weight_g"],
             "weight_unit":          "g",
