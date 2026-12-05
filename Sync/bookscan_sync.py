@@ -34,6 +34,7 @@ from dbfread import DBF
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from author_names import format_author  # noqa: E402
+from isbn import to_ean13  # noqa: E402  (deploy Sync/isbn.py alongside this script)
 
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -567,6 +568,9 @@ def product_hash(p):
     """
     Compute a hash of the fields we care about for change detection.
     If any of these change in Bookscan, we push an update to Shopify.
+    The variant barcode is derived from the ISBN (already the state key), so it
+    is deliberately left out: adding it would re-push every product once.
+    Existing products get their barcode from Tools/barcode_backfill (issue #59).
     """
     key = "|".join([
         p.get("title",     ""),
@@ -932,6 +936,8 @@ def to_shopify_product(p, image=None, is_new=False, variant_id=None, prev_booksc
             "type":      "single_line_text_field"
         })
 
+    barcode = to_ean13(p["isbn"])
+
     payload = {
         "title":        p["title"],
         "vendor":       p["publisher"],
@@ -942,6 +948,9 @@ def to_shopify_product(p, image=None, is_new=False, variant_id=None, prev_booksc
         "variants": [{
             **({"id": variant_id} if variant_id else {}),
             "sku":                  p["isbn"],
+            # Barcode = valid EAN-13 only (ISBN-10 converted); key omitted otherwise so an
+            # existing value is never blanked. Not in product_hash() — see issue #59.
+            **({"barcode": barcode} if barcode else {}),
             "price":                f"{p['price']:.2f}",
             "inventory_management": "shopify",
             "inventory_quantity":   p["stock"],
