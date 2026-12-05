@@ -46,3 +46,6 @@ bookkeeper_docs/build/
 
 # Barcode backfill output (product data)
 Tools/barcode_backfill/out/
+
+# Working task list: contains revenue/personal notes, local only
+Project/Active/BMBooks_Action_Items.md
