@@ -56,6 +56,7 @@ OVERRIDES = {
     "SMALL RYLAND PETERS &": "Ryland Peters & Small",
     "SCOTT FITZGERALD F": "F. Scott Fitzgerald",
     "SAINT-EXUPERY ANTOINE DE": "Antoine de Saint-Exupéry",
+    "Z WIND UPS": "Z Wind Ups",  # toy brand, not a person
 }
 
 # Kept in capitals inside organisation names.

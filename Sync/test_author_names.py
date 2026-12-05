@@ -8,6 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from author_names import format_author  # noqa: E402
 
 CASES = {
+    "Z WIND UPS": "Z Wind Ups",
     # simple and unchanged
     "DONALDSON JULIA": "Julia Donaldson",
     "": "",
