@@ -40,10 +40,14 @@
     {% # theme-check-enable RemoteAsset %}
     {% if request.path == '/collections/all' %}<meta name="robots" content="noindex">{% endif %}
     <style>
-      .page-width-content h1, .shopify-policy__title h1 { font-weight: 700 !important; font-size: 3rem !important; }
-      .page-width-content h2 { font-weight: 700 !important; font-size: 2rem !important; }
+      .page-width-content h1, .shopify-policy__title h1, .info-page__title { font-weight: 700 !important; font-size: 3rem !important; line-height: 1 !important; }
+      .page-width-content h2, .info-page__content h2, .shopify-policy__body h2 { font-weight: 700 !important; font-size: 2rem !important; }
       .page-width-content h3 { font-weight: 700 !important; font-size: 1.5rem !important; }
-      .shopify-policy__container p { font-size: 1rem !important; line-height: 1.7 !important; }
+      .shopify-policy__container { max-width: 42rem !important; box-sizing: content-box !important; margin-inline: auto !important; padding: 28px 16px 56px !important; }
+      @media (min-width: 990px) { .shopify-policy__container { padding: 40px 16px 80px !important; } }
+      .shopify-policy__title { text-align: start !important; }
+      .shopify-policy__title h1 { margin: 0 0 24px !important; }
+      @media (min-width: 990px) { .shopify-policy__title h1 { margin-bottom: 32px !important; } }
       .product-grid-container .card-gallery { max-height: 320px !important; background: #fdf8f3 !important; }
       .product-grid-container .product-media__image { object-fit: contain !important; object-position: left center !important; max-height: 320px !important; }
       .product-grid-container a[ref="productTitleLink"] p { overflow: hidden !important; display: -webkit-box !important; -webkit-line-clamp: 2 !important; -webkit-box-orient: vertical !important; }
