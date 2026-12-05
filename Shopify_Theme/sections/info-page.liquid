@@ -1,0 +1,110 @@
+{%- comment -%}
+  Simple reading page (Help, Special orders): page title, rich text and optional
+  blocks (e.g. the special order form) in one centred, left-aligned column.
+{%- endcomment -%}
+
+<div class="color-{{ section.settings.color_scheme }} info-page">
+  <div class="page-width">
+    <div class="info-page__inner">
+      <h1 class="info-page__title">{{ page.title | default: section.settings.fallback_title | escape }}</h1>
+      {%- if page.content != blank -%}
+        <div class="info-page__content rte">{{ page.content }}</div>
+      {%- endif -%}
+      {%- if section.settings.content != blank -%}
+        <div class="info-page__content rte">{{ section.settings.content }}</div>
+      {%- endif -%}
+      <div class="info-page__blocks">
+        {% content_for 'blocks' %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% stylesheet %}
+  .info-page__inner {
+    box-sizing: border-box;
+    max-width: calc(42rem + 32px);
+    margin-inline: auto;
+    padding: 28px 16px 56px;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  @media (min-width: 990px) {
+    .info-page__inner {
+      padding: 40px 16px 80px;
+      gap: 32px;
+    }
+  }
+
+  .info-page__title {
+    margin: 0;
+    font-family: var(--font-heading--family);
+  }
+
+  .info-page__content h2 {
+    font-family: var(--font-heading--family);
+    line-height: 1.2;
+    margin: 1.4em 0 0.4em;
+  }
+
+  .info-page__content h3 {
+    font-family: var(--font-heading--family);
+    font-size: 1.25rem;
+    font-weight: 700;
+    line-height: 1.3;
+    margin: 1.2em 0 0.25em;
+  }
+
+  .info-page__content > :first-child {
+    margin-top: 0;
+  }
+
+  .info-page__content p,
+  .info-page__content li {
+    line-height: 1.6;
+  }
+
+  .info-page__content > :last-child {
+    margin-bottom: 0;
+  }
+
+  .info-page__blocks:empty {
+    display: none;
+  }
+
+  .info-page__blocks .contact-form,
+  .info-page__blocks .special-order-form {
+    width: 100%;
+    padding-top: 8px;
+    border-top: 1px solid rgb(0 0 0 / 0.12);
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "Info page",
+  "class": "section-wrapper",
+  "blocks": [{ "type": "@theme" }, { "type": "@app" }],
+  "settings": [
+    {
+      "type": "text",
+      "id": "fallback_title",
+      "label": "Title if the page has none"
+    },
+    {
+      "type": "richtext",
+      "id": "content",
+      "label": "Content"
+    },
+    {
+      "type": "color_scheme",
+      "id": "color_scheme",
+      "label": "t:settings.color_scheme",
+      "default": "scheme-1"
+    }
+  ],
+  "presets": [{ "name": "Info page" }]
+}
+{% endschema %}

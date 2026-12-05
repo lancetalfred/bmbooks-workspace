@@ -16,13 +16,37 @@
     {% endif %}
 
     {% capture heading_text %}
-      <h3>{{ heading_text }}</h3>
+      <h1>{{ heading_text }}</h1>
     {% endcapture %}
 
     {% content_for 'block', id: 'heading', type: '_heading', text: heading_text %}
     {% content_for 'block', id: 'search', type: '_search-input' %}
+    {%- if search.performed and search.results_count == 0 -%}
+      <div class="search-page__special-order">
+        <p><strong>No match for &ldquo;{{ search.terms | escape }}&rdquo;?</strong> If it's in print, we can order it for you.</p>
+        <a class="button" href="{{ routes.root_url | append: '/pages/special-orders' | replace: '//', '/' }}">Request a special order</a>
+      </div>
+    {%- endif -%}
   </div>
 </div>
+
+{% stylesheet %}
+  .search-page__special-order {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px 20px;
+    padding: 16px 20px;
+    border: 1px solid rgb(0 0 0 / 0.12);
+    border-radius: 8px;
+    max-width: 42rem;
+  }
+
+  .search-page__special-order p {
+    margin: 0;
+    flex: 1 1 260px;
+  }
+{% endstylesheet %}
 
 {% schema %}
 {

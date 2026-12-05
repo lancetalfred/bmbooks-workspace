@@ -2695,6 +2695,7 @@ form.payment-terms {
    that caused sideways scrolling on phones (WCAG 1.4.10 Reflow). */
 .rte iframe[src*='google.com/maps'] {
   max-width: 100%;
+  display: block;
 }
 
 /* RTE styles */

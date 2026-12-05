@@ -1,0 +1,309 @@
+{%- comment -%}
+  Special order request form, for books that aren't on the website.
+  Uses Shopify's native contact form, so each request is emailed to the store's
+  Sender email (Settings > Notifications). Extra fields use contact[Label] names,
+  which Shopify lists by label in that email. No payment is taken here.
+{%- endcomment -%}
+
+<div
+  class="contact-form special-order-form spacing-style size-style"
+  style="
+    {% render 'spacing-style', settings: block.settings %}
+    {% render 'size-style', settings: block.settings %}
+  "
+  {{ block.shopify_attributes }}
+>
+  {% assign form_id = block.id | prepend: 'SpecialOrder-' %}
+  {%- form 'contact', id: form_id, class: 'contact-form__form' -%}
+    <input type="hidden" name="contact[id]" value="{{ form_id }}">
+    <input type="hidden" name="contact[Request type]" value="Special order (book not on website)">
+
+    {%- if form.errors and form.id == form_id -%}
+      <div class="contact-form__error" tabindex="-1" autofocus>
+        {{- 'icon-error.svg' | inline_asset_content -}}
+        {{- form.errors.translated_fields.email | capitalize }}
+        {{ form.errors.messages.email -}}
+      </div>
+    {%- endif -%}
+
+    {%- if form.posted_successfully? and form.id == form_id -%}
+      <div class="contact-form__success" tabindex="-1" autofocus>
+        {{- 'icon-checkmark.svg' | inline_asset_content -}}
+        {{ block.settings.success_message }}
+      </div>
+    {%- endif -%}
+
+    <fieldset class="special-order-form__group">
+      <legend class="special-order-form__legend">The book</legend>
+
+      <label class="special-order-form__label" for="{{ form_id }}-title">Title <span aria-hidden="true">*</span></label>
+      <input
+        type="text"
+        id="{{ form_id }}-title"
+        class="contact-form__input"
+        name="contact[Book title]"
+        required
+        aria-required="true"
+        maxlength="200"
+      >
+
+      <label class="special-order-form__label" for="{{ form_id }}-author">Author</label>
+      <input
+        type="text"
+        id="{{ form_id }}-author"
+        class="contact-form__input"
+        name="contact[Author]"
+        maxlength="150"
+      >
+
+      <label class="special-order-form__label" for="{{ form_id }}-isbn">ISBN, if you have it</label>
+      <input
+        type="text"
+        id="{{ form_id }}-isbn"
+        class="contact-form__input"
+        name="contact[ISBN]"
+        inputmode="numeric"
+        maxlength="20"
+        pattern="[0-9Xx\- ]{10,20}"
+        title="10 or 13 digits"
+      >
+
+      <label class="special-order-form__label" for="{{ form_id }}-qty">How many copies</label>
+      <input
+        type="number"
+        id="{{ form_id }}-qty"
+        class="contact-form__input special-order-form__qty"
+        name="contact[Copies]"
+        min="1"
+        max="50"
+        value="1"
+      >
+    </fieldset>
+
+    <fieldset class="special-order-form__group">
+      <legend class="special-order-form__legend">Collect or deliver</legend>
+      <label class="special-order-form__choice">
+        <input type="radio" name="contact[Collect or deliver]" value="Collect from 37 George Street" checked>
+        Collect from the shop, 37 George Street
+      </label>
+      <label class="special-order-form__choice">
+        <input type="radio" name="contact[Collect or deliver]" value="Deliver (NZ)">
+        Deliver to me in New Zealand
+      </label>
+    </fieldset>
+
+    <fieldset class="special-order-form__group">
+      <legend class="special-order-form__legend">Your details</legend>
+
+      <label class="special-order-form__label" for="{{ form_id }}-name">Name <span aria-hidden="true">*</span></label>
+      <input
+        type="text"
+        id="{{ form_id }}-name"
+        class="contact-form__input"
+        autocomplete="name"
+        name="contact[name]"
+        required
+        aria-required="true"
+        maxlength="100"
+        value="{% if form.name %}{{ form.name }}{% elsif customer %}{{ customer.name }}{% endif %}"
+      >
+
+      <label class="special-order-form__label" for="{{ form_id }}-email">Email <span aria-hidden="true">*</span></label>
+      <input
+        type="email"
+        id="{{ form_id }}-email"
+        class="contact-form__input"
+        autocomplete="email"
+        name="contact[email]"
+        spellcheck="false"
+        autocapitalize="off"
+        required
+        aria-required="true"
+        value="{% if form.email %}{{ form.email }}{% elsif customer %}{{ customer.email }}{% endif %}"
+        {% if form.errors contains 'email' and form.id == form_id %}aria-invalid="true"{% endif %}
+      >
+
+      <label class="special-order-form__label" for="{{ form_id }}-phone">Phone</label>
+      <input
+        type="tel"
+        id="{{ form_id }}-phone"
+        class="contact-form__input"
+        autocomplete="tel"
+        name="contact[phone]"
+        pattern="[0-9+\- ]*"
+        maxlength="20"
+        value="{% if form.phone %}{{ form.phone }}{% elsif customer %}{{ customer.phone }}{% endif %}"
+      >
+
+      <label class="special-order-form__label" for="{{ form_id }}-body">Anything else? (edition, hardback or paperback, when you need it by)</label>
+      <textarea
+        rows="4"
+        id="{{ form_id }}-body"
+        class="contact-form__input contact-form__input--textarea"
+        name="contact[body]"
+        maxlength="1000"
+      >{{ form.body }}</textarea>
+    </fieldset>
+
+    <p class="special-order-form__note">{{ block.settings.note }}</p>
+
+    <button type="submit" class="button special-order-form__submit">{{ block.settings.button_label }}</button>
+  {%- endform -%}
+</div>
+
+{% stylesheet %}
+  .special-order-form__group {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .special-order-form__legend {
+    font-weight: 600;
+    font-size: 1.05rem;
+    margin-bottom: 6px;
+    padding: 0;
+  }
+
+  .special-order-form__label {
+    font-size: 0.9rem;
+    margin-top: 6px;
+  }
+
+  .special-order-form__qty {
+    max-width: 8rem;
+  }
+
+  .special-order-form__choice {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    cursor: pointer;
+  }
+
+  .special-order-form__note {
+    font-size: 0.9rem;
+    opacity: 0.8;
+    margin: 0;
+  }
+
+  .special-order-form__submit {
+    align-self: flex-start;
+  }
+{% endstylesheet %}
+
+{% schema %}
+{
+  "name": "Special order form",
+  "tag": null,
+  "settings": [
+    {
+      "type": "text",
+      "id": "button_label",
+      "label": "Button label",
+      "default": "Send request"
+    },
+    {
+      "type": "textarea",
+      "id": "note",
+      "label": "Note above the button",
+      "default": "Nothing to pay now. We'll email you a price and expected date, and only order it once you say yes."
+    },
+    {
+      "type": "textarea",
+      "id": "success_message",
+      "label": "Message after sending",
+      "default": "Thanks, we've got your request. We'll email you a price and expected date within 2 working days."
+    },
+    {
+      "type": "select",
+      "id": "width",
+      "label": "t:settings.width_desktop",
+      "options": [
+        { "value": "fit-content", "label": "t:options.fit_content" },
+        { "value": "custom", "label": "t:options.custom" }
+      ],
+      "default": "custom"
+    },
+    {
+      "type": "range",
+      "id": "custom_width",
+      "label": "t:settings.width",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "default": 60
+    },
+    {
+      "type": "select",
+      "id": "width_mobile",
+      "label": "t:settings.width_mobile",
+      "options": [
+        { "value": "fit-content", "label": "t:options.fit_content" },
+        { "value": "custom", "label": "t:options.custom" }
+      ],
+      "default": "custom"
+    },
+    {
+      "type": "range",
+      "id": "custom_width_mobile",
+      "label": "t:settings.width",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "%",
+      "default": 100
+    },
+    {
+      "type": "range",
+      "id": "padding-block-start",
+      "label": "t:settings.top",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "px",
+      "default": 0
+    },
+    {
+      "type": "range",
+      "id": "padding-block-end",
+      "label": "t:settings.bottom",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "px",
+      "default": 0
+    },
+    {
+      "type": "range",
+      "id": "padding-inline-start",
+      "label": "t:settings.left",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "px",
+      "default": 0
+    },
+    {
+      "type": "range",
+      "id": "padding-inline-end",
+      "label": "t:settings.right",
+      "min": 0,
+      "max": 100,
+      "step": 1,
+      "unit": "px",
+      "default": 0
+    }
+  ],
+  "presets": [
+    {
+      "name": "Special order form"
+    }
+  ]
+}
+{% endschema %}
