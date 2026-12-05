@@ -1,0 +1,93 @@
+{%- comment -%}
+  Product breadcrumb trail, shared by the visible breadcrumb (templates/product.json,
+  block breadcrumb_bmb001) and the BreadcrumbList JSON-LD (layout/theme.liquid), so the
+  two can never drift apart.
+
+  Trail: Home › [department] › [subcategory] › product title, following the main menu.
+  - Most specific wins: any subcategory (child menu link) the product is in beats a bare
+    department match, e.g. an NZ novel in Fiction + NZ Fiction gets
+    Home › New Zealand › NZ Fiction, not Home › Fiction.
+  - Among equally specific matches, main-menu order decides (the agreed priority order:
+    Fiction, Non-Fiction, Children's, The Arts, New Zealand, Manawatū, Gifts & Stationery,
+    Games & Puzzles), so genre departments still win ties.
+  - If the product is only in department collections, the trail is e.g. Home › Children's.
+  - Only collection links count, so New Releases / Bestsellers / sale-type menu items are
+    never picked unless they are collections; a deny list guards against that too.
+  - "View all ..." submenu links point at the department itself and are skipped.
+  - No match: Home › product title.
+  Menu handle matches sections/header-group.json header-menu block ("main-menu").
+
+  Accepts:
+  - product: {Object} the product
+  - mode: {String} 'visible' (nav markup) or 'jsonld' (BreadcrumbList script)
+
+  Usage:
+  {% render 'bmb-breadcrumb-trail', product: product, mode: 'visible' %}
+{%- endcomment -%}
+
+{%- assign bmb_excluded = '|all|frontpage|new-releases|bestsellers|best-sellers|sale|clearance|specials|' -%}
+{%- assign bmb_handles = product.collections | map: 'handle' | join: '|' | prepend: '|' | append: '|' -%}
+{%- assign bmb_dept = nil -%}
+{%- assign bmb_sub = nil -%}
+{%- assign bmb_dept_only = nil -%}
+
+{%- comment -%} One pass: the first subcategory match ends the loop; otherwise remember the first department match. {%- endcomment -%}
+{%- for dept in linklists['main-menu'].links -%}
+  {%- if dept.type != 'collection_link' -%}{%- continue -%}{%- endif -%}
+  {%- assign dept_key = '|' | append: dept.object.handle | append: '|' -%}
+  {%- if bmb_excluded contains dept_key -%}{%- continue -%}{%- endif -%}
+
+  {%- for child in dept.links -%}
+    {%- if child.type != 'collection_link' or child.object.handle == dept.object.handle -%}{%- continue -%}{%- endif -%}
+    {%- assign child_key = '|' | append: child.object.handle | append: '|' -%}
+    {%- if bmb_handles contains child_key -%}
+      {%- assign bmb_sub = child -%}
+      {%- break -%}
+    {%- endif -%}
+  {%- endfor -%}
+
+  {%- if bmb_sub -%}
+    {%- assign bmb_dept = dept -%}
+    {%- break -%}
+  {%- endif -%}
+  {%- if bmb_dept_only == nil and bmb_handles contains dept_key -%}
+    {%- assign bmb_dept_only = dept -%}
+  {%- endif -%}
+{%- endfor -%}
+{%- if bmb_dept == nil -%}{%- assign bmb_dept = bmb_dept_only -%}{%- endif -%}
+
+{%- if mode == 'jsonld' -%}
+  {%- assign bmb_pos = 1 -%}
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    "itemListElement": [
+      { "@type": "ListItem", "position": 1, "name": "Home", "item": {{ shop.url | append: '/' | json }} },
+      {%- if bmb_dept %}
+      {%- assign bmb_pos = bmb_pos | plus: 1 %}
+      { "@type": "ListItem", "position": {{ bmb_pos }}, "name": {{ bmb_dept.title | json }}, "item": {{ bmb_dept.url | prepend: shop.url | json }} },
+      {%- endif %}
+      {%- if bmb_sub %}
+      {%- assign bmb_pos = bmb_pos | plus: 1 %}
+      { "@type": "ListItem", "position": {{ bmb_pos }}, "name": {{ bmb_sub.title | json }}, "item": {{ bmb_sub.url | prepend: shop.url | json }} },
+      {%- endif %}
+      { "@type": "ListItem", "position": {{ bmb_pos | plus: 1 }}, "name": {{ product.title | json }} }
+    ]
+  }
+  </script>
+{%- else -%}
+  {%- comment -%} The last linked crumb doubles as the mobile back link (CSS in the block). {%- endcomment -%}
+  <nav class="bmb-breadcrumb" aria-label="Breadcrumb">
+    <ol>
+      <li{% unless bmb_dept %} class="bmb-breadcrumb__back"{% endunless %}><a href="{{ routes.root_url }}">Home</a></li>
+      {%- if bmb_dept -%}
+        <li{% unless bmb_sub %} class="bmb-breadcrumb__back"{% endunless %}><a href="{{ bmb_dept.url }}">{{ bmb_dept.title | escape }}</a></li>
+      {%- endif -%}
+      {%- if bmb_sub -%}
+        <li class="bmb-breadcrumb__back"><a href="{{ bmb_sub.url }}">{{ bmb_sub.title | escape }}</a></li>
+      {%- endif -%}
+      <li class="bmb-breadcrumb__current"><span aria-current="page">{{ product.title | escape }}</span></li>
+    </ol>
+  </nav>
+{%- endif -%}

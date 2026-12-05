@@ -72,7 +72,7 @@
               "type": "custom-liquid",
               "name": "Breadcrumb",
               "settings": {
-                "custom_liquid": "{% assign col = product.collections.first %}\n<nav class=\"bmb-breadcrumb\" aria-label=\"breadcrumb\">\n  <a href=\"/\">Home</a>\n  {% if col %}<span aria-hidden=\"true\"> › </span><a href=\"{{ col.url }}\">{{ col.title }}</a>{% endif %}\n  <span aria-hidden=\"true\"> › </span>\n  <span>{{ product.title }}</span>\n</nav>\n<style>\n.bmb-breadcrumb { font-size: 0.82rem; color: rgba(0,0,0,0.55); margin-bottom: 8px; }\n.bmb-breadcrumb a { color: rgba(0,0,0,0.55); text-decoration: none; }\n.bmb-breadcrumb a:hover { color: #1a0a2e; text-decoration: underline; }\n.bmb-breadcrumb span[aria-hidden] { margin: 0 4px; }\n</style>"
+                "custom_liquid": "{% render 'bmb-breadcrumb-trail', product: product, mode: 'visible' %}\n<style>\n.bmb-breadcrumb { font-size: 0.82rem; color: rgba(0,0,0,0.55); margin-bottom: 8px; }\n.bmb-breadcrumb ol { list-style: none; margin: 0; padding: 0; }\n.bmb-breadcrumb li { display: inline; }\n.bmb-breadcrumb li + li::before { content: \"\\203A\"; content: \"\\203A\" / \"\"; margin: 0 4px; }\n.bmb-breadcrumb a { color: rgba(0,0,0,0.55); text-decoration: none; }\n.bmb-breadcrumb a:hover { color: #1a0a2e; text-decoration: underline; }\n@media (max-width: 749px) {\n  .bmb-breadcrumb li { display: none; }\n  .bmb-breadcrumb li.bmb-breadcrumb__back { display: inline; }\n  .bmb-breadcrumb li.bmb-breadcrumb__back::before { content: \"\\2039\"; content: \"\\2039\" / \"\"; margin: 0 4px 0 0; }\n}\n</style>"
               },
               "blocks": {}
             },
