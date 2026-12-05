@@ -16,6 +16,8 @@ Sync/sync_state.json
 Sync/bookscan_sync.log
 Sync/products.csv
 Sync/hide_preview.csv
+Sync/hide_untracked_preview.csv
+Sync/hide_untracked_done.csv
 Sync/sync.lock
 Sync/label_hidden_*.csv
 Sync/*.json.tmp
