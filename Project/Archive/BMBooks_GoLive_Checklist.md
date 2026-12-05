@@ -65,10 +65,26 @@
 
 ---
 
-## Phase 2 — Cutover Day (With Abbey)
+## Phase 1b — DNS move (early December, with Abbey) — added 2026-11-23
+
+> Since 25 Jun 2026, DNS is on FRANZ's hosting nameservers (mysecurecloudhost.com), not Cloudflare. FRANZ hosting ends 31 Dec, so DNS must move first or email (Spark MX) could break. See the Action Items "December Cutover" section.
+
+- [ ] Re-add bmbooks.co.nz to Cloudflare; copy every existing record exactly (A, www, Spark MX, SPF, DMARC, any others)
+- [ ] Lower TTLs
+- [ ] Abbey switches nameservers at SiteHost to Cloudflare
+- [ ] Verify the old site still loads and email sends/receives
+- [ ] Add Shopify DKIM records + update SPF (Shopify + Spark)
+- [ ] Download full UpdraftPlus backup (before 31 Dec)
+- [ ] Shopify Payments real test order + payout confirmed
+
+---
+
+## Phase 2 — Cutover Day (target ~Mon 21 Dec 2026)
 
 - [ ] Remove Shopify password protection (Online Store > Preferences)
-- [ ] Ask Abbey to update bmbooks.co.nz nameservers to Shopify
+- [ ] In Cloudflare: root A → Shopify, www CNAME → shops.myshopify.com (DNS-only). No Abbey needed once Phase 1b is done
+- [ ] Check WooCommerce daily for stray orders during propagation (until 31 Dec)
+- [ ] Louisa gives FRANZ hosting notice once Shopify confirmed working (deadline 24 Dec)
 - [ ] Confirm SSL certificate active on bmbooks.co.nz (Shopify handles automatically)
 - [ ] Set up URL redirects — old WordPress product/category URLs → Shopify equivalents (Online Store > Navigation > URL Redirects)
 - [ ] Keep WordPress site live until Shopify confirmed working
@@ -95,7 +111,8 @@
 - [x] Export full WooCommerce order history CSV — 2,396 orders, $137,344 NZD ✓
 - [ ] Download UpdraftPlus full site backup to local storage
 - [x] Export WooCommerce financial reports (revenue by year) — BMBooks_Revenue_By_Year.xlsx ✓
-- [ ] Cancel Shanti hosting contract (minimum 3 months post go-live)
+- [ ] ~~Cancel Shanti hosting contract~~ Superseded: FRANZ now hosts; hosting ends 31 Dec 2026, notice by 24 Dec (see Phase 2)
+- [ ] Move email off Spark Business Mail (closes 28 Feb 2027; Everymail registration closes 12 Feb), in January, not go-live week
 - [ ] Set up Google Merchant / Shopping
 - [ ] Begin SEO backlinks campaign (City Library, PNCC directory, Booksellers NZ, NZ Book Month)
 - [ ] Ask Louisa about POS system for in-store sales — explore Shopify POS as unified option

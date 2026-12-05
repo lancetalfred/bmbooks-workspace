@@ -4,6 +4,116 @@
 
 ---
 
+## 🔎 v2.5 — Search & Customer Pages: Homepage Heading, Help, Special Orders (In Progress)
+
+**Date:** December 4, 2026
+**Last updated:** December 4, 2026
+**Status:** Homepage heading live on production (PR #60 merged). Help + Special Orders pages in draft PR #62 (templates on production, content waiting on Louisa). Product structured data (#59) in draft PRs #61 (sync) and a theme PR (staging only).
+
+---
+
+### Summary
+
+Goal set from the 4 Dec market research: appear alongside Unity Books when people search for NZ titles and independent bookshops, on Google and in AI answers. First steps: a real homepage heading and Google title, a Help page with exact answers, and special orders as a headline offer.
+
+---
+
+### December 4, 2026
+
+**Homepage heading and Google listing (#58, PR #60) — live**
+- The shop name in the homepage banner is now the page's one visible main heading (H1). It was styled text, and the real heading was hidden. Kept bold so it looks the same.
+- New line under the name: "Palmerston North's independent bookshop since 1996. Visit us at 37 George Street, or order online and we'll deliver anywhere in New Zealand."
+- Homepage title and description set in Shopify (Online Store → Preferences): "Bruce McKenzie Booksellers | Palmerston North Bookshop".
+- Reviewed by agents acting as designer, front-end engineer and SEO specialist; before/after mockup from real screenshots.
+
+**Special Orders and Help pages (#56, #57, draft PR #62)**
+- **Special Orders** (`/pages/special-orders`): "If it's in print, we can order it." A form for books that aren't on the website: title, author, ISBN, copies, collect or deliver, contact details. It emails the shop. Nothing is paid until the customer says yes to a price and date.
+- **Help** (`/pages/help`): short questions and answers on delivery, collecting, out-of-stock books, returns (worded within the Consumer Guarantees Act), gifts, payment and contact. Opening hours filled in.
+- Bold **[Louisa to confirm]** placeholders: 3 on Special Orders, 10 on Help. Review with Louisa on Monday.
+- Contact, Help and Special Orders now share one left-aligned reading layout (staging; Contact not yet on production).
+- Contact links to Special Orders and back. A search with no results now says "If it's in print, we can order it for you" with a button. The search page has a real main heading (staging).
+
+**Product data for Google (#59, draft PRs)**
+- Sync change (PR #61): sends each book's ISBN to Shopify's barcode field as a 13-digit EAN, only when valid. Plus a one-off bulk tool to fill in barcodes on existing books. Not yet deployed or run.
+- Theme change (draft): one linked set of product data per book page, "Book" only when there's an ISBN, plus breadcrumb data matching the visible breadcrumb.
+
+**Research**
+- NZ bookseller research page (competitors and prices, BookHero SEO review, independent bookshops benchmark).
+
+---
+
+## 🩺 v2.4 — Hiding Not-for-Web Books + BookKeeper Health (In Progress)
+
+**Date:** December 3, 2026
+**Last updated:** December 3, 2026
+**Status:** Merged into PR #43 (draft), CI green. **Not yet deployed** to the shop machine.
+**Deployed to shop machine:** TBC (after the hide backlog run)
+
+---
+
+### Summary
+
+The sync now hides books from the website when Bookscan marks them not for the web (issue #42). BookKeeper shows one of four states (All good, Needs attention, Not working, Syncing), keeps a coloured dot in the tray, and runs as a single copy. Each finished sync gives one pop-up; failures get their own pop-up with a plain-English reason. The run lock now tracks the sync's process and heartbeat so a dead run can't block the next one and a stuck one isn't run over.
+
+---
+
+### December 3, 2026
+
+**Hiding books that drop out of the sync (issue #42)**
+- If a book was synced before and now fails a check in Bookscan (not-for-web status, non-web department, off the web list, no title, or deleted), the next sync sets it to **Draft** in Shopify. Books are never deleted.
+- Each hidden book is listed with a plain-English reason, e.g. "Bookscan status OP is not for the web".
+- A book that comes back in Bookscan is treated like a new book: Active if priced, Draft if $0.
+- Books set to Draft by hand in Shopify stay Draft.
+- Safety limit: if more than 50 books drop out in one run, none are hidden. BookKeeper shows "Hiding paused" and the list is written to `hide_preview.csv` for review. `--hide-backlog` hides them after a check.
+- The sync saves its record straight after hiding, so a crash later in the run can't make the next run mistake those books for ones drafted by hand.
+
+**BookKeeper window: four states**
+- Replaces the old Running / Idle / Warning dot.
+  - 🟢 **All good**: last sync worked, nothing to fix
+  - 🟠 **Needs attention**: books to fix in Bookscan, or hiding paused
+  - 🔴 **Not working**: last sync failed, stopped partway, some books failed to sync, no sync recorded, or no sync for over 2 hours
+  - 🔵 **Syncing…**: a sync is running now
+- A line under the headline gives the reason, e.g. "3 books to fix in Bookscan" or "Sync failed — No internet, or Shopify unreachable".
+- "Last sync" shows the time of the last finished sync (with the date if it wasn't today). The "Mode: Delta sync" line is removed. Help (**?**) text updated.
+
+**Hidden count**
+- New **Hidden** count next to Created and Updated. Click it to see each hidden book and why.
+- Hidden books don't count as warnings, so a normal day of hiding doesn't turn the window orange.
+
+**Tray icon and single instance**
+- A coloured dot in the Windows tray shows the same state as the window. Hover for the headline and last sync time. Right-click: Open BookKeeper, Sync now, Quit.
+- Closing the window sends it to the tray. `--tray` starts BookKeeper hidden in the tray (for the Startup shortcut).
+- Only one BookKeeper runs at a time: a second launch does a localhost handshake with the running copy, which shows its window, then exits. If the port is held by something other than BookKeeper, it starts anyway.
+- New dependencies in `Sync/requirements.txt`: `pystray==0.19.5`, `Pillow==11.3.0`. Without them BookKeeper works as a plain window.
+- Test mode: `BOOKKEEPER_TEST=1` uses its own port (so it runs beside the real BookKeeper), titles the window "TEST COPY", and **Sync now** only dry-runs.
+
+**Pop-ups**
+- One pop-up per finished run. The "Sync started" pop-up is removed.
+- Success: **"Bookscan ↔ Shopify sync successful — N new, N updated"**, plus " · N hidden · N book(s) to fix · hiding paused · N book(s) failed" as applicable. Title shows ⚠ when something needs action, ✓ otherwise.
+- Failure: **"Sync failed — [reason]. Contact Lance."** Reasons: Shopify login failed, Shopify had a problem, No internet or Shopify unreachable, Bookscan files changed, Sync record damaged, Can't read the Bookscan files, Unexpected problem. Full details go to the log.
+- Failed runs are recorded, so BookKeeper shows **Not working** instead of the last good result. Dry runs and `--isbn` runs don't change what BookKeeper shows.
+
+**Safer saves, run lock and timeouts**
+- Record files are written to a temporary file and then swapped in, so a power cut mid-save leaves the old file intact.
+- The lock file holds the running sync's process ID and gets a heartbeat on every book (and during long hide runs).
+- A lock with no heartbeat for 15 minutes is taken over only if its process is gone. If that process is still alive, the lock is left alone and BookKeeper shows "Sync stopped partway".
+- A run only removes the lock if it owns it. A second sync started while one is running is skipped.
+- Shopify calls time out (10 s connect, 60 s read), so a hung call fails instead of stalling the heartbeat.
+- A missing Shopify token is recorded as a failed run ("Shopify login failed") instead of crashing on start-up.
+
+**CI**
+- Lint job moved to Python 3.12 (3.9 no longer available on `ubuntu-latest`). PR #44, merged 3 Dec.
+
+**Known issue**
+- Issue #45: blurb edits made in Bookscan don't sync to Shopify. Logged, not part of this release.
+
+**To deploy** (date TBC, after the hide backlog run)
+- Copy `bookscan_sync.py`, `bookkeeper_gui.py` and `requirements.txt` to the shop machine and `pip install -r requirements.txt`.
+- Add a Windows Startup shortcut that runs BookKeeper with `--tray`.
+- Test: manual sync → green + success pop-up; unplug network → red + failure pop-up; reconnect → green.
+
+---
+
 ## 🛠️ v2.3 — Search Bar + Header Redesign (In Progress)
 
 **Date:** June 9, 2026
