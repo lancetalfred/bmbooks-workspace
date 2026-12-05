@@ -27,6 +27,7 @@ import schedule
 import re
 import requests
 import json
+import uuid
 from datetime import datetime
 from pathlib import Path
 from dbfread import DBF
@@ -41,6 +42,10 @@ from author_names import format_author  # noqa: E402
 # ─────────────────────────────────────────────────────────────────────────────
 
 SHOPIFY_STORE_URL    = os.environ.get("SHOPIFY_STORE_URL", "bruce-mckenzie-booksellers.myshopify.com")
+# Shopify Admin API version for every REST and GraphQL call. Shopify supports each
+# version for about 12 months, then silently serves the oldest supported one instead;
+# ShopifyAPI logs the version actually served once per run and warns on a mismatch.
+SHOPIFY_API_VERSION = "2026-10"
 SHOPIFY_ACCESS_TOKEN = os.environ.get("SHOPIFY_ACCESS_TOKEN", "")   # checked at run time, so a missing token is recorded as a failed run
 
 # DBF file paths — Z:\bookscan on the shop machine, confirmed via dry-run 2026-05-12.
@@ -218,15 +223,29 @@ class ShopifyAPI:
     """Thin wrapper around Shopify Admin REST API."""
 
     def __init__(self, store_url, access_token):
-        self.base = f"https://{store_url}/admin/api/2024-01"
+        self.api_version = SHOPIFY_API_VERSION
+        self.base = f"https://{store_url}/admin/api/{self.api_version}"
         self.headers = {
             "X-Shopify-Access-Token": access_token,
             "Content-Type": "application/json"
         }
+        self._version_checked = False
+
+    def _check_served_version(self, response):
+        """Log, once per run, the API version Shopify served; warn if it isn't the one requested."""
+        if self._version_checked:
+            return
+        self._version_checked = True
+        served = response.headers.get("X-Shopify-API-Version")
+        if served == self.api_version:
+            log.info(f"Shopify API version: {served}")
+        else:
+            log.warning(f"Shopify API version: requested {self.api_version}, served {served or 'unknown'}")
 
     def _request(self, method, endpoint, data=None):
         url = f"{self.base}/{endpoint}"
         response = requests.request(method, url, headers=self.headers, json=data, timeout=HTTP_TIMEOUT)
+        self._check_served_version(response)
         time.sleep(0.6)   # ~1.6 req/sec — safely under Shopify Basic plan limit
         response.raise_for_status()
         return response.json()
@@ -236,6 +255,7 @@ class ShopifyAPI:
         url = f"{self.base}/graphql.json"
         payload = {"query": query, "variables": variables or {}}
         response = requests.post(url, headers=self.headers, json=payload, timeout=HTTP_TIMEOUT)
+        self._check_served_version(response)
         time.sleep(0.6)
         response.raise_for_status()
         result = response.json()
@@ -343,13 +363,17 @@ class ShopifyAPI:
 
         If the inventory item isn't yet active at the location, the mutation
         returns a userError; we then call inventoryActivate and retry.
+
+        From API 2026-04 both mutations need an @idempotent key and each quantity
+        needs changeFromQuantity (null = no compare-and-swap check, as before).
+        Every call is a new operation, so each gets a fresh key.
         """
         location_gid       = f"gid://shopify/Location/{location_id}"
         inventory_item_gid = f"gid://shopify/InventoryItem/{inventory_item_id}"
 
         set_mutation = """
-        mutation setOnHand($input: InventorySetOnHandQuantitiesInput!) {
-          inventorySetOnHandQuantities(input: $input) {
+        mutation setOnHand($input: InventorySetOnHandQuantitiesInput!, $idempotencyKey: String!) {
+          inventorySetOnHandQuantities(input: $input) @idempotent(key: $idempotencyKey) {
             userErrors { field message }
           }
         }
@@ -360,13 +384,14 @@ class ShopifyAPI:
                 "setQuantities": [{
                     "inventoryItemId": inventory_item_gid,
                     "locationId":      location_gid,
-                    "quantity":        quantity
+                    "quantity":        quantity,
+                    "changeFromQuantity": None    # required from 2026-04; null = no compare check
                 }]
             }
         }
 
         def _try_set():
-            result = self._graphql(set_mutation, set_variables)
+            result = self._graphql(set_mutation, {**set_variables, "idempotencyKey": str(uuid.uuid4())})
             return result.get("data", {}).get("inventorySetOnHandQuantities", {}).get("userErrors", [])
 
         errors = _try_set()
@@ -383,15 +408,16 @@ class ShopifyAPI:
             raise RuntimeError(f"inventorySetOnHandQuantities errors: {errors}")
 
         activate_mutation = """
-        mutation activate($inventoryItemId: ID!, $locationId: ID!) {
-          inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) {
+        mutation activate($inventoryItemId: ID!, $locationId: ID!, $idempotencyKey: String!) {
+          inventoryActivate(inventoryItemId: $inventoryItemId, locationId: $locationId) @idempotent(key: $idempotencyKey) {
             userErrors { field message }
           }
         }
         """
         self._graphql(activate_mutation, {
             "inventoryItemId": inventory_item_gid,
-            "locationId":      location_gid
+            "locationId":      location_gid,
+            "idempotencyKey":  str(uuid.uuid4())
         })
 
         errors = _try_set()
