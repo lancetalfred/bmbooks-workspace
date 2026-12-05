@@ -3,7 +3,7 @@
 ## Project state
 BMBooks (Bruce McKenzie Booksellers, 37 George Street, Palmerston North NZ).
 Shopify migration from WooCommerce. Grow plan. Password-protected at bmbooks.co.nz.
-Phase: pre-go-live, waiting on Louisa to confirm date. Technical work complete.
+Phase: pre-go-live. Target cutover early Jan 2027 (moved from ~21 Dec on 2026-11-26 at Louisa's request; date TBC) (FRANZ hosting ends 31 Dec; notice due 24 Dec). DNS currently on FRANZ nameservers, which must move to Cloudflare first. Spark email closes 28 Feb 2027. See Action Items "December Cutover".
 Sync: hourly bookscan_sync.py on shop machine (Windows, Chrome Remote Desktop).
 
 ## Start here
