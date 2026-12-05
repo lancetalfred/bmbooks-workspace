@@ -13,10 +13,18 @@
 
     {% if search.performed %}
       {% assign heading_text = 'content.search_results' | t %}
+      {% if search.terms != blank %}
+        {% assign search_terms = search.terms | escape %}
+        {% if search.results_count > 0 %}
+          {% assign heading_text = 'Search results for &ldquo;' | append: search_terms | append: '&rdquo; (' | append: search.results_count | append: ')' %}
+        {% else %}
+          {% assign heading_text = 'No results for &ldquo;' | append: search_terms | append: '&rdquo;' %}
+        {% endif %}
+      {% endif %}
     {% endif %}
 
     {% capture heading_text %}
-      <h3>{{ heading_text }}</h3>
+      <h1>{{ heading_text }}</h1>
     {% endcapture %}
 
     {% content_for 'block', id: 'heading', type: '_heading', text: heading_text %}

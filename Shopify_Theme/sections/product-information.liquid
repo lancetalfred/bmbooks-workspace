@@ -364,7 +364,107 @@
   }
   @media (max-width: 749px) {
     .product-media-container--tallest {
-      max-height: 75vw !important;
+      max-height: min(75vw, var(--media-source-height, 75vw)) !important;
+    }
+  }
+
+  /*
+    BMB (#35): never upscale a cover past its source size. Most covers are about
+    400px tall, so stretching them to the viewport height made them blurry.
+    --media-source-height is set per slide in product-media-gallery-content.
+    With object-fit: contain, capping the height caps the width at the source width too.
+  */
+  @media screen and (min-width: 750px) {
+    .product-information:not(dialog *) .product-media-container[style*='--media-source-height'] {
+      max-height: min(var(--constrained-height, var(--media-source-height)), var(--media-source-height));
+    }
+  }
+
+  /*
+    BMB (#35): on phones, show the breadcrumb above the cover, then title, price,
+    availability and Add to cart before the long description. The details groups are
+    flattened into the section grid (display: contents) so CSS order can reorder them
+    without restructuring the Theme Editor template. Desktop is unchanged. Quick-add
+    dialogs reuse these classes, so they're excluded.
+  */
+  @media screen and (max-width: 749px) {
+    .product-information:not(dialog *) {
+      .product-details,
+      .product-details .group-block,
+      .product-details .group-block-content {
+        display: contents;
+      }
+
+      .product-details .group-block__media-wrapper {
+        display: none;
+      }
+
+      /* :where() keeps this default weaker than the per-block rules below */
+      .product-details :where(.group-block-content > *) {
+        grid-column: 2 / 3;
+        min-width: 0;
+        margin-block-start: 12px;
+        order: 20;
+      }
+
+      .product-details :has(> .bmb-breadcrumb) {
+        order: 1;
+        margin-block: 12px 8px;
+      }
+
+      .product-information__media {
+        order: 2;
+      }
+
+      .product-details .text-block:has(> h1) {
+        order: 3;
+        margin-block-start: 16px;
+      }
+
+      /* Long titles wrap to 2 lines instead of 3, keeping Add to cart near the fold */
+      .product-details .text-block > h1 {
+        font-size: 1.625rem;
+        line-height: 1.2;
+      }
+
+      .product-details :has(> .book-by-author) {
+        order: 4;
+      }
+
+      .product-details product-price {
+        order: 5;
+      }
+
+      .product-details :has(> .bmb-avail) {
+        order: 6;
+      }
+
+      .product-details variant-picker {
+        order: 7;
+      }
+
+      .product-details .buy-buttons-block {
+        order: 8;
+        margin-block-start: 4px;
+      }
+
+      .product-details .divider {
+        order: 9;
+        margin-block-start: 24px;
+      }
+
+      .product-details :has(> .bmb-desc) {
+        order: 10;
+      }
+
+      .product-details .divider ~ .divider {
+        order: 11;
+        margin-block-start: 12px;
+      }
+
+      .product-details :has(> .book-details) {
+        order: 12;
+      }
     }
   }
 {% endstylesheet %}
