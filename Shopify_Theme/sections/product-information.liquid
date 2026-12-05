@@ -121,9 +121,12 @@
         class="sticky-add-to-cart__button add-to-cart-button button"
         ref="addToCartButton"
         on:click="/handleAddToCartClick"
-        {% unless current_variant.available %}
+        {% comment %} BMBooks: on mobile only the icon shows, so name the button (WCAG 4.1.2) {% endcomment %}
+        {% if current_variant.available %}
+          aria-label="{{ 'products.product.add_to_cart' | t | escape }}"
+        {% else %}
           disabled
-        {% endunless %}
+        {% endif %}
       >
         <span
           class="add-to-cart-text"
@@ -365,6 +368,52 @@
     }
   }
 {% endstylesheet %}
+
+{% javascript %}
+  /*
+   * BMBooks: the description "Read more"/"Read less" buttons live in a custom
+   * Liquid block in templates/product.json (Theme Editor content). Expose their
+   * state to assistive tech (WCAG 4.1.2) and keep keyboard focus on screen when
+   * the clicked button is hidden, without editing the template JSON.
+   */
+  (() => {
+    const OPEN = 'bmb-desc--open';
+
+    /** @param {Element} desc */
+    const sync = (desc) => {
+      const expanded = String(desc.classList.contains(OPEN));
+      desc.querySelectorAll('.bmb-desc__btn').forEach((btn) => btn.setAttribute('aria-expanded', expanded));
+    };
+
+    const init = () => {
+      document.querySelectorAll('.bmb-desc').forEach((desc) => {
+        const full = desc.querySelector('.bmb-desc__full');
+        if (!(full instanceof HTMLElement)) return;
+        if (!full.id) full.id = `${desc.id || 'bmb-desc'}-full`;
+        full.tabIndex = -1;
+        desc.querySelectorAll('.bmb-desc__btn').forEach((btn) => btn.setAttribute('aria-controls', full.id));
+        sync(desc);
+      });
+    };
+
+    // Runs after the button's inline onclick has toggled the class.
+    document.addEventListener('click', (event) => {
+      const btn = event.target instanceof Element ? event.target.closest('.bmb-desc__btn') : null;
+      const desc = btn?.closest('.bmb-desc');
+      if (!desc) return;
+      sync(desc);
+      const open = desc.classList.contains(OPEN);
+      const next = open ? desc.querySelector('.bmb-desc__full') : desc.querySelector('.bmb-desc__btn:not(.bmb-desc__btn--less)');
+      if (next instanceof HTMLElement) next.focus({ preventScroll: open });
+    });
+
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', init);
+    } else {
+      init();
+    }
+  })();
+{% endjavascript %}
 
 {% schema %}
 {

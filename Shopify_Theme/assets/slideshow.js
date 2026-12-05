@@ -520,6 +520,13 @@ export class Slideshow extends Component {
   #visibleSlides = [];
 
   /**
+   * BMBooks: slides the IntersectionObserver has reported as entirely outside
+   * the scroller. Only these are made `inert` (see #updateVisibleSlides).
+   * @type {Set<HTMLElement>}
+   */
+  #offscreenSlides = new Set();
+
+  /**
    * Setup the slideshow without controls for zero or one slides
    */
   #setupSlideshowWithoutControls() {
@@ -856,6 +863,7 @@ export class Slideshow extends Component {
     if (this.#intersectionObserver) {
       this.#intersectionObserver.disconnect();
     }
+    this.#offscreenSlides.clear();
 
     this.#intersectionObserver = new IntersectionObserver(
       (entries) => {
@@ -868,6 +876,12 @@ export class Slideshow extends Component {
           const slide = /** @type {HTMLElement} */ (entry.target);
           const isCurrentlyVisible = this.#visibleSlides.includes(slide);
           const shouldBeVisible = entry.intersectionRatio >= SLIDE_VISIBLITY_THRESHOLD;
+
+          if (entry.isIntersecting) {
+            this.#offscreenSlides.delete(slide);
+          } else {
+            this.#offscreenSlides.add(slide);
+          }
 
           if (shouldBeVisible && !isCurrentlyVisible) {
             this.#visibleSlides.push(slide);
@@ -884,7 +898,8 @@ export class Slideshow extends Component {
       },
       {
         root: scroller,
-        threshold: SLIDE_VISIBLITY_THRESHOLD,
+        // BMBooks: 0 added so we also hear when a slide leaves/enters the scroller entirely
+        threshold: [0, SLIDE_VISIBLITY_THRESHOLD],
         // Add small margin to account for sub-pixel rendering
         rootMargin: '1px',
       }
@@ -931,6 +946,10 @@ export class Slideshow extends Component {
       slides.forEach((slide) => {
         const isVisible = visibleSlides.includes(slide);
         slide.setAttribute('aria-hidden', `${!isVisible}`);
+        // BMBooks: aria-hidden slides must not hold focusable links (WCAG 4.1.2,
+        // axe aria-hidden-focus). Make fully off-screen slides inert so Tab skips
+        // them (Prev/Next buttons reach them). Peeking slides stay clickable.
+        slide.inert = !isVisible && this.#offscreenSlides.has(slide);
       });
     });
 

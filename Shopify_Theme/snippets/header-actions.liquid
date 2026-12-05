@@ -281,6 +281,14 @@
     background: transparent;
   }
 
+  /* BMBooks: the account icon is a button inside Shopify's shadow DOM, which
+     only showed the browser's faint default ring. Match the theme focus ring (WCAG 2.4.7). */
+  shopify-account::part(signed-out-avatar):focus-visible,
+  shopify-account::part(signed-in-avatar):focus-visible {
+    outline: var(--focus-outline-width) solid var(--color-account-icon, currentcolor);
+    outline-offset: var(--focus-outline-offset);
+  }
+
   .account-button__icon,
   .account-button__text {
     color: var(--color-account-icon);

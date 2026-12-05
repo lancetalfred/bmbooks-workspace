@@ -34,12 +34,14 @@ class HeaderMenu extends Component {
 
     onDocumentLoaded(this.#preloadImages);
     window.addEventListener('resize', this.#resizeListener);
+    document.addEventListener('keydown', this.#onKeydown);
     this.overflowMenu?.addEventListener('pointerleave', this.#overflowSubmenuListener);
   }
 
   disconnectedCallback() {
     super.disconnectedCallback();
     window.removeEventListener('resize', this.#resizeListener);
+    document.removeEventListener('keydown', this.#onKeydown);
     document.body.removeEventListener('pointermove', this.#onPointerMove);
     this.#cancelClose();
     if (this.#state.activeItem) {
@@ -185,6 +187,11 @@ class HeaderMenu extends Component {
    * @param {PointerEvent | FocusEvent} event
    */
   activate = (event) => {
+    // BMBooks: keyboard focus alone no longer opens a dropdown (WAI disclosure
+    // navigation). Tab moves between top-level items; Space/ArrowDown opens
+    // (see #onKeydown). Otherwise Tab users had to walk ~14 submenu links per item.
+    if (event.type === 'focus') return;
+
     this.#cancelClose(); // back over the menu (same or another item): keep it open
     this.dispatchEvent(new MegaMenuHoverEvent());
 
@@ -267,6 +274,54 @@ class HeaderMenu extends Component {
     this.style.setProperty('--submenu-opacity', '1');
     this.#startPointerTracking(item, previouslyActiveItem);
     if (submenu && isDefaultSlot) this.#remeasure(item, submenu);
+  };
+
+  /**
+   * BMBooks: keyboard support for the dropdowns (WCAG 2.1.1, 1.4.13).
+   * - Escape closes the open dropdown (opened by mouse or keyboard) and, if
+   *   focus was inside it, returns focus to its top-level link.
+   * - On a top-level item: Space toggles its dropdown, ArrowDown opens it and
+   *   moves focus to the first link, Enter on the "More" button opens it.
+   *   Enter on a top-level link still follows the link.
+   * Listens on document so Escape also dismisses a hover-opened dropdown.
+   * @param {KeyboardEvent} event
+   */
+  #onKeydown = (event) => {
+    if (event.key === 'Escape') {
+      const item = this.#state.activeItem;
+      if (!item) return;
+      const listItem = item.closest('.menu-list__list-item');
+      const focusWasInside = Boolean(listItem?.contains(document.activeElement));
+      this.#cancelClose();
+      this.#deactivate(item);
+      if (focusWasInside) item.focus();
+      return;
+    }
+
+    const target = event.target;
+    if (!(target instanceof HTMLElement) || !this.contains(target)) return;
+
+    const listItem = target.parentElement;
+    if (!listItem?.matches('.menu-list__list-item')) return; // only top-level links/buttons
+
+    const isMoreButton = target.localName === 'button';
+    if (!isMoreButton && !target.hasAttribute('aria-haspopup')) return; // no dropdown
+
+    const isSpace = event.key === ' ';
+    if (!(isSpace || event.key === 'ArrowDown' || (isMoreButton && event.key === 'Enter'))) return;
+
+    event.preventDefault();
+    const item = findMenuItem(listItem);
+    if (isSpace && item && item === this.#state.activeItem) {
+      this.#deactivate(item);
+      return;
+    }
+
+    this.activate(/** @type {any} */ ({ type: 'keydown', target: listItem }));
+
+    if (event.key === 'ArrowDown' && !isMoreButton) {
+      /** @type {HTMLElement | null | undefined} */ (findSubmenu(item)?.querySelector('a[href], button'))?.focus();
+    }
   };
 
   /**

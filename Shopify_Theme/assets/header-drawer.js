@@ -31,9 +31,13 @@ class HeaderDrawer extends Component {
    * @param {KeyboardEvent} event
    */
   #onKeyUp = (event) => {
-    if (event.key !== 'Escape') return;
+    if (event.key !== 'Escape' || !this.isOpen) return;
 
-    this.#close(this.#getDetailsElement(event));
+    const details = this.#getDetailsElement(event);
+    this.#close(details);
+    // BMBooks: return focus to the button that opened this level (WCAG 2.4.3),
+    // instead of leaving it on a link inside the now-hidden drawer.
+    details.querySelector('summary')?.focus();
   };
 
   /**
@@ -84,7 +88,18 @@ class HeaderDrawer extends Component {
 
       // Wait for the drawer animation to complete before trapping focus
       const drawer = details.querySelector('.menu-drawer, .menu-drawer__submenu');
-      onAnimationEnd(drawer || details, () => trapFocus(details), { subtree: false });
+      onAnimationEnd(
+        drawer || details,
+        () => {
+          trapFocus(details);
+          // BMBooks: trapFocus() focuses the <details>, which isn't focusable, so
+          // focus stayed on the Menu button. Move it into the drawer (WCAG 2.4.3).
+          if (details === this.refs.details) {
+            /** @type {HTMLElement | null} */ (this.refs.menuDrawer.querySelector('.menu-drawer__close-button'))?.focus();
+          }
+        },
+        { subtree: false }
+      );
     });
   }
 

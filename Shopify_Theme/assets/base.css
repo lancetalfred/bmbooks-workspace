@@ -2691,6 +2691,12 @@ form.payment-terms {
   transition: top var(--animation-speed) ease, font-size var(--animation-speed) ease;
 }
 
+/* BMBooks: a map embedded in page content (Visit Us) has a fixed width="800"
+   that caused sideways scrolling on phones (WCAG 1.4.10 Reflow). */
+.rte iframe[src*='google.com/maps'] {
+  max-width: 100%;
+}
+
 /* RTE styles */
 .rte,
 .shopify-policy__title {
